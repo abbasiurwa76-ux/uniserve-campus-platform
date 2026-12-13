@@ -3,7 +3,7 @@ import { useDropzone } from 'react-dropzone'
 import { Upload, X, File } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { formatFileSize } from '@/utils/format'
-import { MAX_FILE_SIZE, ALLOWED_FILE_TYPES } from '@/utils/constants'
+import { MAX_FILE_SIZE } from '@/utils/constants'
 
 interface FileDropzoneProps {
   files: File[]

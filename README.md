@@ -24,8 +24,13 @@ A unified, role-based web platform where students and staff submit and track cam
 
 ## Core modules
 
-Complaints (with AI routing), Facility/Room Booking, Maintenance Requests, Announcements + Notifications.
-Lighter modules if time allows: Lost-and-Found, Event Registration, Transport Requests.
+- Complaints (AI department routing)
+- Facility / room booking
+- Maintenance requests
+- Announcements + notifications
+- Campus event booking / registration
+- Past papers repository
+- Teacher reviews
 
 ## Roles
 

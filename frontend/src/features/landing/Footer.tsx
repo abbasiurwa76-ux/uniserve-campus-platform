@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Sparkles, Github, Linkedin, Mail } from 'lucide-react'
+import { Sparkles, GitBranch, Share2, Mail } from 'lucide-react'
 import { APP_NAME } from '@/utils/constants'
 
 export function Footer() {
@@ -28,7 +28,7 @@ export function Footer() {
                 rel="noopener noreferrer"
                 className="w-10 h-10 rounded-lg bg-[var(--bg-tertiary)] hover:bg-brand-primary/10 flex items-center justify-center text-[var(--text-secondary)] hover:text-brand-primary transition-colors"
               >
-                <Github className="w-5 h-5" />
+                <GitBranch className="w-5 h-5" />
               </a>
               <a
                 href="https://linkedin.com"
@@ -36,7 +36,7 @@ export function Footer() {
                 rel="noopener noreferrer"
                 className="w-10 h-10 rounded-lg bg-[var(--bg-tertiary)] hover:bg-brand-primary/10 flex items-center justify-center text-[var(--text-secondary)] hover:text-brand-primary transition-colors"
               >
-                <Linkedin className="w-5 h-5" />
+                <Share2 className="w-5 h-5" />
               </a>
               <a
                 href="mailto:support@uniserve.edu"

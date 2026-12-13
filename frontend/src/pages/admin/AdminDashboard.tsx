@@ -1,10 +1,8 @@
 import { motion } from 'framer-motion'
 import { 
-  TrendingUp, 
   Users, 
   FileText, 
   Calendar, 
-  AlertTriangle,
   CheckCircle,
   Clock,
   Brain

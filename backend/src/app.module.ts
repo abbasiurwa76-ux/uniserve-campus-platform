@@ -13,13 +13,16 @@ import { dataSourceOptions } from './database/data-source';
 
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
-// import { UsersModule } from './users/users.module';
-// import { DepartmentsModule } from './departments/departments.module';
-// import { FacilitiesModule } from './facilities/facilities.module';
 import { ComplaintsModule } from './complaints/complaints.module';
 import { BookingsModule } from './bookings/bookings.module';
 import { AiModule } from './ai/ai.module';
-// import { AuditModule } from './audit/audit.module';
+import { AnnouncementsModule } from './announcements/announcements.module';
+import { MaintenanceModule } from './maintenance/maintenance.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { EventsModule } from './events/events.module';
+import { PastPapersModule } from './past-papers/past-papers.module';
+import { TeacherReviewsModule } from './teacher-reviews/teacher-reviews.module';
+import { FacilitiesModule } from './facilities/facilities.module';
 
 @Module({
   imports: [
@@ -53,13 +56,16 @@ import { AiModule } from './ai/ai.module';
 
     // Feature modules
     AuthModule,
-    // UsersModule,
-    // DepartmentsModule,
-    // FacilitiesModule,
+    FacilitiesModule,
     ComplaintsModule,
     BookingsModule,
     AiModule,
-    // AuditModule,
+    AnnouncementsModule,
+    MaintenanceModule,
+    NotificationsModule,
+    EventsModule,
+    PastPapersModule,
+    TeacherReviewsModule,
   ],
   providers: [
     {

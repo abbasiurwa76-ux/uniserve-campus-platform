@@ -1,12 +1,17 @@
 ﻿import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { maintenanceController } from './maintenance.controller';
-import { maintenanceService } from './maintenance.service';
+import { MaintenanceController } from './maintenance.controller';
+import { MaintenanceService } from './maintenance.service';
+import { MaintenanceRequest } from '../database/entities/maintenance-request.entity';
+import { Facility } from '../database/entities/facility.entity';
+import { User } from '../database/entities/user.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([])],
-  controllers: [maintenanceController],
-  providers: [maintenanceService],
-  exports: [maintenanceService],
+  imports: [
+    TypeOrmModule.forFeature([MaintenanceRequest, Facility, User]),
+  ],
+  controllers: [MaintenanceController],
+  providers: [MaintenanceService],
+  exports: [MaintenanceService],
 })
-export class maintenanceModule {}
+export class MaintenanceModule {}

@@ -18,6 +18,9 @@
 | FR-12 | Search and filtering | Search, filter, sort, paginate lists |
 | FR-13 | Analytics | Admin charts and exportable PDF reports |
 | FR-14 | Admin management | Users, roles, departments, facilities, manual triage |
+| FR-15 | Past papers | Faculty upload; students browse/filter by course/semester/year |
+| FR-16 | Teacher reviews | Students submit ratings/comments; summary averages by teacher |
+| FR-17 | Event booking | Create campus events; students register/cancel; capacity/waitlist |
 
 ## Non-functional
 

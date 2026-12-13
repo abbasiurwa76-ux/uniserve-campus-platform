@@ -17,6 +17,10 @@ import { MaintenanceRequest } from './maintenance-request.entity';
 import { Announcement } from './announcement.entity';
 import { Notification } from './notification.entity';
 import { RefreshToken } from './refresh-token.entity';
+import { PastPaper } from './past-paper.entity';
+import { TeacherReview } from './teacher-review.entity';
+import { CampusEvent } from './campus-event.entity';
+import { EventRegistration } from './event-registration.entity';
 
 @Entity('users')
 export class User {
@@ -81,6 +85,18 @@ export class User {
 
   @OneToMany(() => RefreshToken, (token) => token.user)
   refreshTokens: RefreshToken[];
+
+  @OneToMany(() => PastPaper, (paper) => paper.uploadedBy)
+  pastPapersUploaded: PastPaper[];
+
+  @OneToMany(() => TeacherReview, (review) => review.student)
+  teacherReviews: TeacherReview[];
+
+  @OneToMany(() => CampusEvent, (event) => event.createdBy)
+  eventsCreated: CampusEvent[];
+
+  @OneToMany(() => EventRegistration, (registration) => registration.user)
+  eventRegistrations: EventRegistration[];
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

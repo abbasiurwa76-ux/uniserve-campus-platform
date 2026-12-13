@@ -2,7 +2,6 @@ import { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Bell, CheckCheck, X } from 'lucide-react'
 import { formatRelative } from '@/utils/format'
-import { Badge } from '@/components/ui/Badge'
 import { cn } from '@/lib/cn'
 
 // Mock notifications - would come from API/WebSocket in production

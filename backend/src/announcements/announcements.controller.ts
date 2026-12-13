@@ -1,9 +1,71 @@
-﻿import { Controller } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
-import { announcementsService } from './announcements.service';
+﻿import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Param,
+  Delete,
+  Query,
+  UseGuards,
+  ParseUUIDPipe,
+} from '@nestjs/common';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiBearerAuth,
+} from '@nestjs/swagger';
+import { AnnouncementsService } from './announcements.service';
+import { CreateAnnouncementDto, QueryAnnouncementsDto } from './dto';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { UserRole } from '../common/enums';
 
-@ApiTags('announcements')
+@ApiTags('Announcements')
 @Controller('announcements')
-export class announcementsController {
-  constructor(private readonly service: announcementsService) {}
+@UseGuards(JwtAuthGuard, RolesGuard)
+@ApiBearerAuth()
+export class AnnouncementsController {
+  constructor(
+    private readonly announcementsService: AnnouncementsService,
+  ) {}
+
+  @Post()
+  @Roles(UserRole.ADMIN, UserRole.DEPARTMENT_OFFICER)
+  @ApiOperation({ summary: 'Create an announcement' })
+  @ApiResponse({ status: 201, description: 'Announcement created successfully' })
+  async create(
+    @Body() createDto: CreateAnnouncementDto,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.announcementsService.create(createDto, userId);
+  }
+
+  @Get()
+  @ApiOperation({ summary: 'List announcements (filtered by role/dept)' })
+  @ApiResponse({ status: 200, description: 'Returns paginated announcements' })
+  async findAll(
+    @Query() query: QueryAnnouncementsDto,
+    @CurrentUser('role') userRole: UserRole,
+    @CurrentUser('departmentId') departmentId: string,
+  ) {
+    return this.announcementsService.findAll(query, userRole, departmentId);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get announcement by ID' })
+  @ApiResponse({ status: 200, description: 'Returns announcement details' })
+  async findOne(@Param('id', ParseUUIDPipe) id: string) {
+    return this.announcementsService.findOne(id);
+  }
+
+  @Delete(':id')
+  @Roles(UserRole.ADMIN, UserRole.DEPARTMENT_OFFICER)
+  @ApiOperation({ summary: 'Delete an announcement' })
+  @ApiResponse({ status: 200, description: 'Announcement deleted successfully' })
+  async remove(@Param('id', ParseUUIDPipe) id: string) {
+    return this.announcementsService.remove(id);
+  }
 }

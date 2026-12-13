@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ArrowRight, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
-import { APP_NAME, APP_TAGLINE } from '@/utils/constants'
+import { APP_TAGLINE } from '@/utils/constants'
 
 export function Hero() {
   return (

@@ -11,3 +11,7 @@ export * from './notification.entity';
 export * from './attachment.entity';
 export * from './audit-log.entity';
 export * from './refresh-token.entity';
+export * from './past-paper.entity';
+export * from './teacher-review.entity';
+export * from './campus-event.entity';
+export * from './event-registration.entity';

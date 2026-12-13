@@ -1,32 +1,24 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { ToastContainer } from './components/ToastContainer'
+import { ProtectedRoute } from './components/ProtectedRoute'
+import { RoleRoute } from './components/RoleRoute'
 import { LandingPage } from './pages/LandingPage'
 import { LoginPage } from './pages/LoginPage'
 import { RegisterPage } from './pages/RegisterPage'
-import { ProtectedRoute } from './components/ProtectedRoute'
-import { useAppSelector } from './store/hooks'
-
-// Placeholder dashboard (will be replaced)
-function DashboardPlaceholder() {
-  const { user } = useAppSelector((state) => state.auth)
-  
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-[var(--bg-secondary)]">
-      <div className="text-center">
-        <h1 className="text-4xl font-bold text-[var(--text-primary)] mb-4">
-          Welcome, {user?.name}!
-        </h1>
-        <p className="text-[var(--text-secondary)] mb-6">
-          Your role: <span className="font-semibold text-brand-primary">{user?.role}</span>
-        </p>
-        <p className="text-sm text-[var(--text-tertiary)]">
-          Dashboard coming soon...
-        </p>
-      </div>
-    </div>
-  )
-}
+import { DashboardLayout } from './layouts/DashboardLayout'
+import { AdminLayout } from './layouts/AdminLayout'
+import { AdminDashboard } from './pages/admin/AdminDashboard'
+import { OverviewPage } from './pages/dashboard/OverviewPage'
+import { ComplaintsPage } from './pages/dashboard/ComplaintsPage'
+import { BookingsPage } from './pages/dashboard/BookingsPage'
+import { PastPapersPage } from './pages/dashboard/PastPapersPage'
+import { TeacherReviewsPage } from './pages/dashboard/TeacherReviewsPage'
+import { EventsPage } from './pages/dashboard/EventsPage'
+import { MaintenancePage } from './pages/dashboard/MaintenancePage'
+import { AnnouncementsPage } from './pages/dashboard/AnnouncementsPage'
+import { NotificationsPage } from './pages/dashboard/NotificationsPage'
+import { UserRole } from './utils/constants'
 
 function App() {
   return (
@@ -38,12 +30,38 @@ function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
 
-          {/* Protected Routes */}
+          {/* Student/Staff Dashboard */}
           <Route
             path="/dashboard"
             element={
               <ProtectedRoute>
-                <DashboardPlaceholder />
+                <DashboardLayout>
+                  <Outlet />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<OverviewPage />} />
+            <Route path="complaints" element={<ComplaintsPage />} />
+            <Route path="bookings" element={<BookingsPage />} />
+            <Route path="past-papers" element={<PastPapersPage />} />
+            <Route path="teacher-reviews" element={<TeacherReviewsPage />} />
+            <Route path="events" element={<EventsPage />} />
+            <Route path="maintenance" element={<MaintenancePage />} />
+            <Route path="announcements" element={<AnnouncementsPage />} />
+            <Route path="notifications" element={<NotificationsPage />} />
+          </Route>
+
+          {/* Admin */}
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute>
+                <RoleRoute allowedRoles={[UserRole.ADMIN]}>
+                  <AdminLayout>
+                    <AdminDashboard />
+                  </AdminLayout>
+                </RoleRoute>
               </ProtectedRoute>
             }
           />

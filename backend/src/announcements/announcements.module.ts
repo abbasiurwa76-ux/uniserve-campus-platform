@@ -1,12 +1,13 @@
 ﻿import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { announcementsController } from './announcements.controller';
-import { announcementsService } from './announcements.service';
+import { AnnouncementsController } from './announcements.controller';
+import { AnnouncementsService } from './announcements.service';
+import { Announcement } from '../database/entities/announcement.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([])],
-  controllers: [announcementsController],
-  providers: [announcementsService],
-  exports: [announcementsService],
+  imports: [TypeOrmModule.forFeature([Announcement])],
+  controllers: [AnnouncementsController],
+  providers: [AnnouncementsService],
+  exports: [AnnouncementsService],
 })
-export class announcementsModule {}
+export class AnnouncementsModule {}

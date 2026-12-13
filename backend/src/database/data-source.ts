@@ -14,6 +14,7 @@ export const dataSourceOptions: DataSourceOptions = {
   database: process.env.DATABASE_NAME || 'uniserve_db',
   entities: [join(__dirname, 'entities', '*.entity{.ts,.js}')],
   migrations: [join(__dirname, 'migrations', '*{.ts,.js}')],
+  migrationsTransactionMode: 'each',
   synchronize: false, // Always use migrations in production
   logging: process.env.NODE_ENV === 'development',
 };

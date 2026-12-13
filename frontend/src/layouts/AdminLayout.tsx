@@ -10,7 +10,6 @@ import {
   BarChart3,
   Settings,
   FileSearch,
-  Bell,
   Search,
   Menu,
   X,
@@ -24,8 +23,6 @@ import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { logout } from '@/store/authSlice'
 import { toggleSidebar, openCommandPalette } from '@/store/uiSlice'
 import { ThemeToggle } from '@/components/ThemeToggle'
-import { Button } from '@/components/ui/Button'
-import { Badge } from '@/components/ui/Badge'
 import { CommandPalette } from '@/features/admin/CommandPalette'
 import { NotificationDropdown } from '@/features/admin/NotificationDropdown'
 import { APP_NAME } from '@/utils/constants'
