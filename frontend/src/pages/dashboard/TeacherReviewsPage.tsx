@@ -55,14 +55,32 @@ export function TeacherReviewsPage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    if (!form.teacherName.trim()) {
+      dispatch(addToast({ type: 'error', message: 'Teacher name is required' }))
+      return
+    }
+    if (!form.department.trim()) {
+      dispatch(addToast({ type: 'error', message: 'Department is required' }))
+      return
+    }
+    const rating = Number(form.rating)
+    if (!Number.isFinite(rating) || rating < 1 || rating > 5) {
+      dispatch(addToast({ type: 'error', message: 'Rating must be between 1 and 5' }))
+      return
+    }
+    if (!form.comment.trim() || form.comment.trim().length < 5) {
+      dispatch(addToast({ type: 'error', message: 'Comment must be at least 5 characters' }))
+      return
+    }
+
     setSubmitting(true)
     try {
       await teacherReviewsApi.create({
-        teacherName: form.teacherName,
-        department: form.department,
-        courseCode: form.courseCode || undefined,
-        rating: Number(form.rating),
-        comment: form.comment,
+        teacherName: form.teacherName.trim(),
+        department: form.department.trim(),
+        courseCode: form.courseCode.trim() || undefined,
+        rating,
+        comment: form.comment.trim(),
         isAnonymous: form.isAnonymous,
       })
       dispatch(addToast({ type: 'success', message: 'Review submitted' }))
@@ -85,7 +103,7 @@ export function TeacherReviewsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-[var(--text-primary)]">Teacher Reviews</h1>
           <p className="text-[var(--text-secondary)]">Read and share course feedback</p>
@@ -95,59 +113,72 @@ export function TeacherReviewsPage() {
             {showForm ? 'Cancel' : 'Write review'}
           </Button>
         )}
-      </div>
+      </header>
 
       {showForm && canSubmit && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Submit review</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <Input
-                label="Teacher name"
-                required
-                value={form.teacherName}
-                onChange={(e) => setForm((f) => ({ ...f, teacherName: e.target.value }))}
-              />
-              <Input
-                label="Department"
-                required
-                value={form.department}
-                onChange={(e) => setForm((f) => ({ ...f, department: e.target.value }))}
-              />
-              <Input
-                label="Course code (optional)"
-                value={form.courseCode}
-                onChange={(e) => setForm((f) => ({ ...f, courseCode: e.target.value }))}
-              />
-              <Select
-                label="Rating"
-                options={ratingOptions}
-                value={form.rating}
-                onChange={(e) => setForm((f) => ({ ...f, rating: e.target.value }))}
-              />
-              <Textarea
-                label="Comment"
-                required
-                rows={4}
-                value={form.comment}
-                onChange={(e) => setForm((f) => ({ ...f, comment: e.target.value }))}
-              />
-              <label className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
-                <input
-                  type="checkbox"
-                  checked={form.isAnonymous}
-                  onChange={(e) => setForm((f) => ({ ...f, isAnonymous: e.target.checked }))}
+        <section aria-label="Submit review">
+          <Card>
+            <CardHeader>
+              <CardTitle>Submit review</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+                <Input
+                  id="review-teacher-name"
+                  label="Teacher name"
+                  required
+                  minLength={2}
+                  value={form.teacherName}
+                  onChange={(e) => setForm((f) => ({ ...f, teacherName: e.target.value }))}
                 />
-                Submit anonymously
-              </label>
-              <Button type="submit" loading={submitting}>
-                Submit review
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
+                <Input
+                  id="review-department"
+                  label="Department"
+                  required
+                  value={form.department}
+                  onChange={(e) => setForm((f) => ({ ...f, department: e.target.value }))}
+                />
+                <Input
+                  id="review-course-code"
+                  label="Course code (optional)"
+                  value={form.courseCode}
+                  onChange={(e) => setForm((f) => ({ ...f, courseCode: e.target.value }))}
+                />
+                <Select
+                  id="review-rating"
+                  label="Rating"
+                  options={ratingOptions}
+                  value={form.rating}
+                  onChange={(e) => setForm((f) => ({ ...f, rating: e.target.value }))}
+                />
+                <Textarea
+                  id="review-comment"
+                  label="Comment"
+                  required
+                  minLength={5}
+                  rows={4}
+                  value={form.comment}
+                  onChange={(e) => setForm((f) => ({ ...f, comment: e.target.value }))}
+                />
+                <label
+                  htmlFor="review-anonymous"
+                  className="flex items-center gap-2 text-sm text-[var(--text-secondary)]"
+                >
+                  <input
+                    id="review-anonymous"
+                    type="checkbox"
+                    checked={form.isAnonymous}
+                    onChange={(e) => setForm((f) => ({ ...f, isAnonymous: e.target.checked }))}
+                  />
+                  Submit anonymously
+                </label>
+                <Button type="submit" loading={submitting}>
+                  Submit review
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+        </section>
       )}
 
       {loading ? (
@@ -170,32 +201,34 @@ export function TeacherReviewsPage() {
           }
         />
       ) : (
-        <div className="space-y-3">
+        <section className="space-y-3" aria-label="Teacher reviews list">
           {items.map((item) => (
-            <Card key={item.id} className="p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h3 className="font-semibold text-[var(--text-primary)]">
-                    {item.teacherName}
-                  </h3>
-                  <p className="text-sm text-[var(--text-secondary)] mt-1">
-                    {item.department}
-                    {item.courseCode ? ` · ${item.courseCode}` : ''}
-                  </p>
-                  <p className="text-sm text-[var(--text-primary)] mt-2">{item.comment}</p>
-                  <p className="text-xs text-[var(--text-tertiary)] mt-2">
-                    {item.isAnonymous ? 'Anonymous' : item.student?.name ?? 'Student'} ·{' '}
-                    {new Date(item.createdAt).toLocaleDateString()}
-                  </p>
+            <article key={item.id}>
+              <Card className="p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="font-semibold text-[var(--text-primary)]">
+                      {item.teacherName}
+                    </h2>
+                    <p className="text-sm text-[var(--text-secondary)] mt-1">
+                      {item.department}
+                      {item.courseCode ? ` · ${item.courseCode}` : ''}
+                    </p>
+                    <p className="text-sm text-[var(--text-primary)] mt-2">{item.comment}</p>
+                    <p className="text-xs text-[var(--text-tertiary)] mt-2">
+                      {item.isAnonymous ? 'Anonymous' : item.student?.name ?? 'Student'} ·{' '}
+                      {new Date(item.createdAt).toLocaleDateString()}
+                    </p>
+                  </div>
+                  <Badge variant="warning">
+                    <Star className="w-3 h-3 mr-1 inline" />
+                    {item.rating}/5
+                  </Badge>
                 </div>
-                <Badge variant="warning">
-                  <Star className="w-3 h-3 mr-1 inline" />
-                  {item.rating}/5
-                </Badge>
-              </div>
-            </Card>
+              </Card>
+            </article>
           ))}
-        </div>
+        </section>
       )}
     </div>
   )

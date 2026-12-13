@@ -23,6 +23,7 @@ import { EventsModule } from './events/events.module';
 import { PastPapersModule } from './past-papers/past-papers.module';
 import { TeacherReviewsModule } from './teacher-reviews/teacher-reviews.module';
 import { FacilitiesModule } from './facilities/facilities.module';
+import { ModerationModule } from './moderation/moderation.module';
 
 @Module({
   imports: [
@@ -66,6 +67,7 @@ import { FacilitiesModule } from './facilities/facilities.module';
     EventsModule,
     PastPapersModule,
     TeacherReviewsModule,
+    ModerationModule,
   ],
   providers: [
     {

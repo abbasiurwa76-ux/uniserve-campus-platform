@@ -34,7 +34,7 @@ export class TeacherReviewsController {
 
   @Post()
   @Roles(UserRole.STUDENT)
-  @ApiOperation({ summary: 'Submit a teacher review' })
+  @ApiOperation({ summary: 'Submit a teacher review (moderated)' })
   @ApiResponse({ status: 201, description: 'Review created successfully' })
   async create(
     @Body() createDto: CreateTeacherReviewDto,
@@ -44,14 +44,18 @@ export class TeacherReviewsController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'List teacher reviews with filters' })
+  @ApiOperation({ summary: 'List teacher reviews (APPROVED only publicly)' })
   @ApiResponse({ status: 200, description: 'Returns paginated reviews' })
-  async findAll(@Query() query: QueryTeacherReviewsDto) {
-    return this.teacherReviewsService.findAll(query);
+  async findAll(
+    @Query() query: QueryTeacherReviewsDto,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('role') userRole: UserRole,
+  ) {
+    return this.teacherReviewsService.findAll(query, userId, userRole);
   }
 
   @Get('summary')
-  @ApiOperation({ summary: 'Get average ratings by teacher' })
+  @ApiOperation({ summary: 'Get average ratings by teacher (APPROVED only)' })
   @ApiResponse({ status: 200, description: 'Returns rating summaries' })
   async getSummary() {
     return this.teacherReviewsService.getSummary();
@@ -60,8 +64,12 @@ export class TeacherReviewsController {
   @Get(':id')
   @ApiOperation({ summary: 'Get review by ID' })
   @ApiResponse({ status: 200, description: 'Returns review details' })
-  async findOne(@Param('id', ParseUUIDPipe) id: string) {
-    return this.teacherReviewsService.findOne(id);
+  async findOne(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('role') userRole: UserRole,
+  ) {
+    return this.teacherReviewsService.findOne(id, userId, userRole);
   }
 
   @Delete(':id')

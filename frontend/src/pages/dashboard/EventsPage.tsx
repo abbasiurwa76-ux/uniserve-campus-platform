@@ -1,17 +1,33 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react'
-import { PartyPopper } from 'lucide-react'
+import { PartyPopper, Printer } from 'lucide-react'
 import { eventsApi, getErrorMessage } from '@/api'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { addToast } from '@/store/uiSlice'
-import { UserRole } from '@/utils/constants'
+import { UserRole, VenueType } from '@/utils/constants'
 import type { CampusEvent, EventRegistration } from '@/types'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Textarea } from '@/components/ui/Textarea'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
+import { Modal } from '@/components/ui/Modal'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
+import { TicketBarcode } from '@/components/events/TicketBarcode'
+
+type VenueFilter = 'ALL' | 'UNIVERSITY' | 'ISLAMABAD'
+
+function ticketCodeFor(registration: EventRegistration): string {
+  if (registration.barcode?.trim()) return registration.barcode.trim()
+  return `US-${registration.id.replace(/-/g, '').slice(0, 12).toUpperCase()}`
+}
+
+function venueLabel(event: CampusEvent): string {
+  if (event.venueType === VenueType.CITY || event.venueType === 'CITY') {
+    return 'Islamabad'
+  }
+  return 'University'
+}
 
 export function EventsPage() {
   const dispatch = useAppDispatch()
@@ -24,6 +40,11 @@ export function EventsPage() {
   const [submitting, setSubmitting] = useState(false)
   const [actionId, setActionId] = useState<string | null>(null)
   const [showForm, setShowForm] = useState(false)
+  const [venueFilter, setVenueFilter] = useState<VenueFilter>('ALL')
+  const [ticket, setTicket] = useState<{
+    registration: EventRegistration
+    event: CampusEvent
+  } | null>(null)
   const [form, setForm] = useState({
     title: '',
     description: '',
@@ -33,19 +54,34 @@ export function EventsPage() {
     capacity: '50',
   })
 
-  const registeredIds = useMemo(() => {
-    const ids = new Set<string>()
+  const registrationByEvent = useMemo(() => {
+    const map = new Map<string, EventRegistration>()
     registrations.forEach((r) => {
-      if (r.status !== 'CANCELLED') ids.add(r.eventId)
+      if (r.status !== 'CANCELLED') map.set(r.eventId, r)
     })
-    return ids
+    return map
   }, [registrations])
+
+  const filteredItems = useMemo(() => {
+    if (venueFilter === 'ALL') return items
+    if (venueFilter === 'UNIVERSITY') {
+      return items.filter(
+        (e) => e.venueType === VenueType.UNIVERSITY || e.venueType === 'UNIVERSITY' || !e.venueType
+      )
+    }
+    return items.filter(
+      (e) =>
+        e.venueType === VenueType.CITY ||
+        e.venueType === 'CITY' ||
+        (e.city || '').toLowerCase().includes('islamabad')
+    )
+  }, [items, venueFilter])
 
   const load = async () => {
     setLoading(true)
     try {
       const [eventsRes, regs] = await Promise.all([
-        eventsApi.getAll({ page: 1, limit: 30 }),
+        eventsApi.getAll({ page: 1, limit: 50 }),
         eventsApi.getMyRegistrations().catch(() => [] as EventRegistration[]),
       ])
       setItems(eventsRes.data ?? [])
@@ -63,15 +99,41 @@ export function EventsPage() {
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault()
+    if (!form.title.trim() || form.title.trim().length < 3) {
+      dispatch(addToast({ type: 'error', message: 'Title must be at least 3 characters' }))
+      return
+    }
+    if (!form.description.trim() || form.description.trim().length < 10) {
+      dispatch(addToast({ type: 'error', message: 'Description must be at least 10 characters' }))
+      return
+    }
+    if (!form.location.trim()) {
+      dispatch(addToast({ type: 'error', message: 'Location is required' }))
+      return
+    }
+    if (!form.startTime || !form.endTime) {
+      dispatch(addToast({ type: 'error', message: 'Start and end times are required' }))
+      return
+    }
+    if (new Date(form.endTime) <= new Date(form.startTime)) {
+      dispatch(addToast({ type: 'error', message: 'End time must be after start time' }))
+      return
+    }
+    const capacity = Number(form.capacity)
+    if (!capacity || capacity < 1) {
+      dispatch(addToast({ type: 'error', message: 'Capacity must be at least 1' }))
+      return
+    }
+
     setSubmitting(true)
     try {
       await eventsApi.create({
-        title: form.title,
-        description: form.description,
-        location: form.location,
+        title: form.title.trim(),
+        description: form.description.trim(),
+        location: form.location.trim(),
         startTime: new Date(form.startTime).toISOString(),
         endTime: new Date(form.endTime).toISOString(),
-        capacity: Number(form.capacity),
+        capacity,
       })
       dispatch(addToast({ type: 'success', message: 'Event created' }))
       setShowForm(false)
@@ -91,11 +153,12 @@ export function EventsPage() {
     }
   }
 
-  const handleRegister = async (id: string) => {
-    setActionId(id)
+  const handleRegister = async (event: CampusEvent) => {
+    setActionId(event.id)
     try {
-      await eventsApi.register(id)
+      const registration = await eventsApi.register(event.id)
       dispatch(addToast({ type: 'success', message: 'Registered for event' }))
+      setTicket({ registration, event })
       await load()
     } catch (error) {
       dispatch(addToast({ type: 'error', message: getErrorMessage(error) }))
@@ -117,9 +180,15 @@ export function EventsPage() {
     }
   }
 
+  const openTicket = (event: CampusEvent) => {
+    const registration = registrationByEvent.get(event.id)
+    if (!registration) return
+    setTicket({ registration, event })
+  }
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-[var(--text-primary)]">Events</h1>
           <p className="text-[var(--text-secondary)]">Discover and register for campus events</p>
@@ -129,126 +198,212 @@ export function EventsPage() {
             {showForm ? 'Cancel' : 'Create event'}
           </Button>
         )}
-      </div>
+      </header>
+
+      <section aria-label="Venue filters" className="flex flex-wrap gap-2">
+        {(
+          [
+            ['ALL', 'All'],
+            ['UNIVERSITY', 'University'],
+            ['ISLAMABAD', 'Islamabad'],
+          ] as const
+        ).map(([value, label]) => (
+          <Button
+            key={value}
+            size="sm"
+            variant={venueFilter === value ? 'primary' : 'secondary'}
+            onClick={() => setVenueFilter(value)}
+          >
+            {label}
+          </Button>
+        ))}
+      </section>
 
       {showForm && canCreate && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Create event</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleCreate} className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <Input
-                label="Title"
-                required
-                value={form.title}
-                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-              />
-              <Input
-                label="Location"
-                required
-                value={form.location}
-                onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
-              />
-              <Input
-                label="Start"
-                type="datetime-local"
-                required
-                value={form.startTime}
-                onChange={(e) => setForm((f) => ({ ...f, startTime: e.target.value }))}
-              />
-              <Input
-                label="End"
-                type="datetime-local"
-                required
-                value={form.endTime}
-                onChange={(e) => setForm((f) => ({ ...f, endTime: e.target.value }))}
-              />
-              <Input
-                label="Capacity"
-                type="number"
-                min={1}
-                required
-                value={form.capacity}
-                onChange={(e) => setForm((f) => ({ ...f, capacity: e.target.value }))}
-              />
-              <div className="md:col-span-2">
-                <Textarea
-                  label="Description"
+        <section aria-label="Create event">
+          <Card>
+            <CardHeader>
+              <CardTitle>Create event</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleCreate} className="grid grid-cols-1 md:grid-cols-2 gap-4" noValidate>
+                <Input
+                  id="event-title"
+                  label="Title"
                   required
-                  rows={3}
-                  value={form.description}
-                  onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                  minLength={3}
+                  value={form.title}
+                  onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
                 />
-              </div>
-              <div className="md:col-span-2">
-                <Button type="submit" loading={submitting}>
-                  Create
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
+                <Input
+                  id="event-location"
+                  label="Location"
+                  required
+                  value={form.location}
+                  onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
+                />
+                <Input
+                  id="event-start"
+                  label="Start"
+                  type="datetime-local"
+                  required
+                  value={form.startTime}
+                  onChange={(e) => setForm((f) => ({ ...f, startTime: e.target.value }))}
+                />
+                <Input
+                  id="event-end"
+                  label="End"
+                  type="datetime-local"
+                  required
+                  value={form.endTime}
+                  onChange={(e) => setForm((f) => ({ ...f, endTime: e.target.value }))}
+                />
+                <Input
+                  id="event-capacity"
+                  label="Capacity"
+                  type="number"
+                  min={1}
+                  required
+                  value={form.capacity}
+                  onChange={(e) => setForm((f) => ({ ...f, capacity: e.target.value }))}
+                />
+                <div className="md:col-span-2">
+                  <Textarea
+                    id="event-description"
+                    label="Description"
+                    required
+                    minLength={10}
+                    rows={3}
+                    value={form.description}
+                    onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <Button type="submit" loading={submitting}>
+                    Create
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        </section>
       )}
 
       {loading ? (
         <div className="flex justify-center py-12">
           <LoadingSpinner />
         </div>
-      ) : items.length === 0 ? (
+      ) : filteredItems.length === 0 ? (
         <EmptyState
           icon={PartyPopper}
           title="No events yet"
           description="Campus events will show up here."
         />
       ) : (
-        <div className="space-y-3">
-          {items.map((item) => {
-            const isRegistered = registeredIds.has(item.id)
+        <section className="space-y-3" aria-label="Events list">
+          {filteredItems.map((item) => {
+            const registration = registrationByEvent.get(item.id)
+            const isRegistered = !!registration
             return (
-              <Card key={item.id} className="p-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-semibold text-[var(--text-primary)]">{item.title}</h3>
-                      <Badge variant="info">{item.status}</Badge>
+              <article key={item.id}>
+                <Card className="p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="font-semibold text-[var(--text-primary)]">{item.title}</h2>
+                        <Badge variant="info">{item.status}</Badge>
+                        <Badge variant="primary">{venueLabel(item)}</Badge>
+                        {item.city && <Badge>{item.city}</Badge>}
+                      </div>
+                      <p className="text-sm text-[var(--text-secondary)] mt-1">{item.description}</p>
+                      <p className="text-xs text-[var(--text-tertiary)] mt-2">
+                        {item.location} · {new Date(item.startTime).toLocaleString()} →{' '}
+                        {new Date(item.endTime).toLocaleString()}
+                        {typeof item.registrationCount === 'number'
+                          ? ` · ${item.registrationCount}/${item.capacity} registered`
+                          : ` · Cap ${item.capacity}`}
+                      </p>
                     </div>
-                    <p className="text-sm text-[var(--text-secondary)] mt-1">{item.description}</p>
-                    <p className="text-xs text-[var(--text-tertiary)] mt-2">
-                      {item.location} · {new Date(item.startTime).toLocaleString()} →{' '}
-                      {new Date(item.endTime).toLocaleString()}
-                      {typeof item.registrationCount === 'number'
-                        ? ` · ${item.registrationCount}/${item.capacity} registered`
-                        : ` · Cap ${item.capacity}`}
-                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {isRegistered ? (
+                        <>
+                          <Button size="sm" variant="secondary" onClick={() => openTicket(item)}>
+                            View ticket
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            loading={actionId === item.id}
+                            onClick={() => handleCancel(item.id)}
+                          >
+                            Cancel registration
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          size="sm"
+                          loading={actionId === item.id}
+                          onClick={() => handleRegister(item)}
+                          disabled={item.status === 'CANCELLED' || item.status === 'COMPLETED'}
+                        >
+                          Register
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex gap-2">
-                    {isRegistered ? (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        loading={actionId === item.id}
-                        onClick={() => handleCancel(item.id)}
-                      >
-                        Cancel registration
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        loading={actionId === item.id}
-                        onClick={() => handleRegister(item.id)}
-                        disabled={item.status === 'CANCELLED' || item.status === 'COMPLETED'}
-                      >
-                        Register
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </Card>
+                </Card>
+              </article>
             )
           })}
-        </div>
+        </section>
       )}
+
+      <Modal
+        open={!!ticket}
+        onClose={() => setTicket(null)}
+        title="Event ticket"
+        description="Show this ticket at the venue entrance"
+        size="md"
+      >
+        {ticket && (
+          <article className="space-y-4 print:p-4" id="event-ticket-print">
+            <header className="text-center space-y-1">
+              <p className="text-xs uppercase tracking-wide text-[var(--text-tertiary)]">
+                UniServe Ticket
+              </p>
+              <h2 className="text-xl font-semibold text-[var(--text-primary)]">
+                {ticket.event.title}
+              </h2>
+              <p className="text-sm text-[var(--text-secondary)]">
+                {ticket.event.location}
+                {ticket.event.city ? ` · ${ticket.event.city}` : ''} · {venueLabel(ticket.event)}
+              </p>
+              <p className="text-sm text-[var(--text-secondary)]">
+                {new Date(ticket.event.startTime).toLocaleString()}
+              </p>
+            </header>
+
+            <section aria-label="Barcode">
+              <TicketBarcode value={ticketCodeFor(ticket.registration)} />
+            </section>
+
+            <footer className="flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--text-tertiary)]">
+              <span>
+                Attendee: {user?.name ?? 'Guest'} · Status: {ticket.registration.status}
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                type="button"
+                onClick={() => window.print()}
+              >
+                <Printer className="w-4 h-4 mr-1" />
+                Print
+              </Button>
+            </footer>
+          </article>
+        )}
+      </Modal>
     </div>
   )
 }

@@ -5,10 +5,12 @@ import { MaintenanceService } from './maintenance.service';
 import { MaintenanceRequest } from '../database/entities/maintenance-request.entity';
 import { Facility } from '../database/entities/facility.entity';
 import { User } from '../database/entities/user.entity';
+import { AiModule } from '../ai/ai.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([MaintenanceRequest, Facility, User]),
+    AiModule,
   ],
   controllers: [MaintenanceController],
   providers: [MaintenanceService],

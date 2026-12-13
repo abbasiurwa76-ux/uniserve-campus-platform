@@ -29,4 +29,14 @@ export const pastPapersApi = {
   remove: async (id: string): Promise<void> => {
     await apiClient.delete(API_ENDPOINTS.PAST_PAPERS.BY_ID(id))
   },
+
+  download: async (id: string): Promise<{ blob: Blob; filename: string }> => {
+    const response = await apiClient.get(API_ENDPOINTS.PAST_PAPERS.DOWNLOAD(id), {
+      responseType: 'blob',
+    })
+    const disposition = response.headers['content-disposition'] as string | undefined
+    const match = disposition?.match(/filename="?([^"]+)"?/i)
+    const filename = match?.[1] || `past-paper-${id}.pdf`
+    return { blob: response.data as Blob, filename }
+  },
 }

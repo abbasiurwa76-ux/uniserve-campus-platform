@@ -55,15 +55,24 @@ export function MaintenancePage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!form.facilityId) {
-      dispatch(addToast({ type: 'error', message: 'Facility ID is required' }))
+    if (!form.title.trim() || form.title.trim().length < 3) {
+      dispatch(addToast({ type: 'error', message: 'Title must be at least 3 characters' }))
       return
     }
+    if (!form.description.trim() || form.description.trim().length < 10) {
+      dispatch(addToast({ type: 'error', message: 'Description must be at least 10 characters' }))
+      return
+    }
+    if (!form.facilityId) {
+      dispatch(addToast({ type: 'error', message: 'Facility is required' }))
+      return
+    }
+
     setSubmitting(true)
     try {
       await maintenanceApi.create({
-        title: form.title,
-        description: form.description,
+        title: form.title.trim(),
+        description: form.description.trim(),
         facilityId: form.facilityId,
         priority: form.priority,
       })
@@ -85,7 +94,7 @@ export function MaintenancePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-[var(--text-primary)]">Maintenance</h1>
           <p className="text-[var(--text-secondary)]">Report and track facility issues</p>
@@ -93,61 +102,70 @@ export function MaintenancePage() {
         <Button onClick={() => setShowForm((v) => !v)}>
           {showForm ? 'Cancel' : 'New request'}
         </Button>
-      </div>
+      </header>
 
       {showForm && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Create maintenance request</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <Input
-                label="Title"
-                required
-                value={form.title}
-                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-              />
-              <Textarea
-                label="Description"
-                required
-                rows={4}
-                value={form.description}
-                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-              />
-              {facilities.length > 0 ? (
-                <Select
-                  label="Facility"
-                  options={facilities.map((f) => ({
-                    value: f.id,
-                    label: `${f.name} (${f.location})`,
-                  }))}
-                  value={form.facilityId}
-                  onChange={(e) => setForm((f) => ({ ...f, facilityId: e.target.value }))}
-                />
-              ) : (
+        <section aria-label="Create maintenance request">
+          <Card>
+            <CardHeader>
+              <CardTitle>Create maintenance request</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleSubmit} className="space-y-4" noValidate>
                 <Input
-                  label="Facility ID"
+                  id="maintenance-title"
+                  label="Title"
                   required
-                  placeholder="UUID of facility"
-                  value={form.facilityId}
-                  onChange={(e) => setForm((f) => ({ ...f, facilityId: e.target.value }))}
+                  minLength={3}
+                  value={form.title}
+                  onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
                 />
-              )}
-              <Select
-                label="Priority"
-                options={priorityOptions}
-                value={form.priority}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, priority: e.target.value as Priority }))
-                }
-              />
-              <Button type="submit" loading={submitting}>
-                Submit
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
+                <Textarea
+                  id="maintenance-description"
+                  label="Description"
+                  required
+                  minLength={10}
+                  rows={4}
+                  value={form.description}
+                  onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                />
+                {facilities.length > 0 ? (
+                  <Select
+                    id="maintenance-facility"
+                    label="Facility"
+                    options={facilities.map((f) => ({
+                      value: f.id,
+                      label: `${f.name} (${f.location})`,
+                    }))}
+                    value={form.facilityId}
+                    onChange={(e) => setForm((f) => ({ ...f, facilityId: e.target.value }))}
+                  />
+                ) : (
+                  <Input
+                    id="maintenance-facility-id"
+                    label="Facility ID"
+                    required
+                    placeholder="UUID of facility"
+                    value={form.facilityId}
+                    onChange={(e) => setForm((f) => ({ ...f, facilityId: e.target.value }))}
+                  />
+                )}
+                <Select
+                  id="maintenance-priority"
+                  label="Priority"
+                  options={priorityOptions}
+                  value={form.priority}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, priority: e.target.value as Priority }))
+                  }
+                />
+                <Button type="submit" loading={submitting}>
+                  Submit
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+        </section>
       )}
 
       {loading ? (
@@ -162,26 +180,28 @@ export function MaintenancePage() {
           action={{ label: 'New request', onClick: () => setShowForm(true) }}
         />
       ) : (
-        <div className="space-y-3">
+        <section className="space-y-3" aria-label="Maintenance requests">
           {items.map((item) => (
-            <Card key={item.id} className="p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h3 className="font-semibold text-[var(--text-primary)]">{item.title}</h3>
-                  <p className="text-sm text-[var(--text-secondary)] mt-1">{item.description}</p>
-                  <p className="text-xs text-[var(--text-tertiary)] mt-2">
-                    {item.facility?.name ?? item.facilityId} ·{' '}
-                    {new Date(item.createdAt).toLocaleString()}
-                  </p>
+            <article key={item.id}>
+              <Card className="p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="font-semibold text-[var(--text-primary)]">{item.title}</h2>
+                    <p className="text-sm text-[var(--text-secondary)] mt-1">{item.description}</p>
+                    <p className="text-xs text-[var(--text-tertiary)] mt-2">
+                      {item.facility?.name ?? item.facilityId} ·{' '}
+                      {new Date(item.createdAt).toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <Badge className={STATUS_COLORS[item.status] || ''}>{item.status}</Badge>
+                    <Badge className={PRIORITY_COLORS[item.priority] || ''}>{item.priority}</Badge>
+                  </div>
                 </div>
-                <div className="flex gap-2">
-                  <Badge className={STATUS_COLORS[item.status] || ''}>{item.status}</Badge>
-                  <Badge className={PRIORITY_COLORS[item.priority] || ''}>{item.priority}</Badge>
-                </div>
-              </div>
-            </Card>
+              </Card>
+            </article>
           ))}
-        </div>
+        </section>
       )}
     </div>
   )

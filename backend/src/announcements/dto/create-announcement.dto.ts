@@ -17,9 +17,13 @@ export class CreateAnnouncementDto {
   @MaxLength(200)
   title: string;
 
-  @ApiProperty({ example: 'All academic activities are suspended from Friday to Sunday.' })
+  @ApiProperty({
+    example:
+      'All academic activities are suspended from Friday to Sunday.',
+  })
   @IsString()
   @MinLength(10)
+  @MaxLength(10000)
   content: string;
 
   @ApiPropertyOptional({ enum: UserRole })

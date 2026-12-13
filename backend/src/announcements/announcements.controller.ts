@@ -33,8 +33,8 @@ export class AnnouncementsController {
   ) {}
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.DEPARTMENT_OFFICER)
-  @ApiOperation({ summary: 'Create an announcement' })
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Create an announcement (ADMIN only)' })
   @ApiResponse({ status: 201, description: 'Announcement created successfully' })
   async create(
     @Body() createDto: CreateAnnouncementDto,
@@ -62,8 +62,8 @@ export class AnnouncementsController {
   }
 
   @Delete(':id')
-  @Roles(UserRole.ADMIN, UserRole.DEPARTMENT_OFFICER)
-  @ApiOperation({ summary: 'Delete an announcement' })
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Delete an announcement (ADMIN only)' })
   @ApiResponse({ status: 200, description: 'Announcement deleted successfully' })
   async remove(@Param('id', ParseUUIDPipe) id: string) {
     return this.announcementsService.remove(id);

@@ -30,12 +30,14 @@ export function ToastContainer() {
   }, [toasts, dispatch])
 
   return (
-    <Toaster
-      position="bottom-right"
-      expand={false}
-      richColors
-      closeButton
-      theme="system"
-    />
+    <div aria-live="polite" aria-relevant="additions text" role="status">
+      <Toaster
+        position="bottom-right"
+        expand={false}
+        richColors
+        closeButton
+        theme="system"
+      />
+    </div>
   )
 }

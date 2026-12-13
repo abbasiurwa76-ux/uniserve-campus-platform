@@ -19,4 +19,17 @@ export const announcementsApi = {
     )
     return response.data
   },
+
+  create: async (data: {
+    title: string
+    content: string
+    targetRole?: string
+    isActive?: boolean
+  }): Promise<Announcement> => {
+    const response = await apiClient.post<Announcement>(
+      API_ENDPOINTS.ANNOUNCEMENTS.BASE,
+      data
+    )
+    return response.data
+  },
 }

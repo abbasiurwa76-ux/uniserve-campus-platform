@@ -36,13 +36,14 @@ export class MaintenanceController {
   constructor(private readonly maintenanceService: MaintenanceService) {}
 
   @Post()
-  @ApiOperation({ summary: 'Create a maintenance request' })
+  @ApiOperation({ summary: 'Create a maintenance request (moderated)' })
   @ApiResponse({ status: 201, description: 'Request created successfully' })
   async create(
     @Body() createDto: CreateMaintenanceDto,
     @CurrentUser('id') userId: string,
+    @CurrentUser('role') userRole: UserRole,
   ) {
-    return this.maintenanceService.create(createDto, userId);
+    return this.maintenanceService.create(createDto, userId, userRole);
   }
 
   @Get()
