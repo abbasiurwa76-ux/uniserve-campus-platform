@@ -7,10 +7,11 @@ import {
   MinLength,
   MaxLength,
   Min,
+  Max,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { EventStatus } from '../../common/enums';
+import { EventStatus, VenueType } from '../../common/enums';
 
 export class CreateEventDto {
   @ApiProperty({ example: 'Tech Career Fair 2026' })
@@ -22,12 +23,29 @@ export class CreateEventDto {
   @ApiProperty({ example: 'Meet recruiters from top tech companies.' })
   @IsString()
   @MinLength(10)
+  @MaxLength(5000)
   description: string;
 
   @ApiProperty({ example: 'Main Auditorium' })
   @IsString()
+  @MinLength(2)
   @MaxLength(200)
   location: string;
+
+  @ApiPropertyOptional({ example: 'Islamabad', default: 'Islamabad' })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(100)
+  city?: string;
+
+  @ApiPropertyOptional({
+    enum: VenueType,
+    default: VenueType.UNIVERSITY,
+  })
+  @IsOptional()
+  @IsEnum(VenueType)
+  venueType?: VenueType;
 
   @ApiProperty({ example: '2026-04-15T09:00:00Z' })
   @IsDateString()
@@ -41,6 +59,7 @@ export class CreateEventDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(100000)
   capacity: number;
 
   @ApiPropertyOptional({ enum: EventStatus, default: EventStatus.UPCOMING })

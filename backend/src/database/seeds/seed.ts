@@ -1,5 +1,6 @@
 import { DataSource } from 'typeorm';
 import * as bcrypt from 'bcrypt';
+import { randomBytes } from 'crypto';
 import dataSource from '../data-source';
 import {
   User,
@@ -12,6 +13,7 @@ import {
   TeacherReview,
   CampusEvent,
   EventRegistration,
+  Announcement,
 } from '../entities';
 import {
   UserRole,
@@ -21,99 +23,331 @@ import {
   MaintenanceStatus,
   EventStatus,
   EventRegistrationStatus,
+  ModerationStatus,
+  VenueType,
 } from '../../common/enums';
+
+function barcode(): string {
+  return `US-EVT-${randomBytes(4).toString('hex').toUpperCase()}`;
+}
 
 async function seed() {
   try {
     await dataSource.initialize();
     console.log('Data Source initialized for seeding');
 
-    // Clear existing data (new campus module tables may not exist pre-migration)
+    // Clear existing data (order respects FKs)
     try {
       await dataSource.query(`
-        TRUNCATE TABLE event_registrations, campus_events, teacher_reviews, past_papers CASCADE
+        TRUNCATE TABLE
+          event_registrations,
+          campus_events,
+          teacher_reviews,
+          past_papers,
+          announcements,
+          notifications,
+          complaint_comments,
+          complaint_status_history,
+          attachments,
+          audit_logs,
+          refresh_tokens,
+          complaints,
+          bookings,
+          maintenance_requests,
+          facilities,
+          users,
+          departments
+        CASCADE
       `);
     } catch {
-      // Tables not created yet — run migrations first for full seed coverage
+      await dataSource.query(`
+        TRUNCATE TABLE users, departments, facilities, complaints, bookings, maintenance_requests CASCADE
+      `);
     }
-    await dataSource.query(`
-      TRUNCATE TABLE users, departments, facilities, complaints, bookings, maintenance_requests CASCADE
-    `);
 
     const hashedPassword = await bcrypt.hash('password123', 10);
 
-    // Create Departments
+    // Departments
     const departments = await dataSource.manager.save(Department, [
-      { name: 'IT Department', description: 'Information Technology Services', email: 'it@uniserve.edu', phone: '051-1234567' },
-      { name: 'Maintenance', description: 'Facility Maintenance and Repairs', email: 'maintenance@uniserve.edu', phone: '051-1234568' },
-      { name: 'Administration', description: 'Administrative Services', email: 'admin@uniserve.edu', phone: '051-1234569' },
-      { name: 'Transport', description: 'Campus Transportation', email: 'transport@uniserve.edu', phone: '051-1234570' },
-      { name: 'Security', description: 'Campus Security Services', email: 'security@uniserve.edu', phone: '051-1234571' },
+      {
+        name: 'IT Department',
+        description: 'Information Technology Services',
+        email: 'it@uniserve.edu',
+        phone: '051-1234567',
+      },
+      {
+        name: 'Maintenance',
+        description: 'Facility Maintenance and Repairs',
+        email: 'maintenance@uniserve.edu',
+        phone: '051-1234568',
+      },
+      {
+        name: 'Administration',
+        description: 'Administrative Services',
+        email: 'admin@uniserve.edu',
+        phone: '051-1234569',
+      },
+      {
+        name: 'Transport',
+        description: 'Campus Transportation',
+        email: 'transport@uniserve.edu',
+        phone: '051-1234570',
+      },
+      {
+        name: 'Security',
+        description: 'Campus Security Services',
+        email: 'security@uniserve.edu',
+        phone: '051-1234571',
+      },
     ]);
     console.log(`Created ${departments.length} departments`);
 
-    // Create Users (15+ users across all roles)
+    // EXACTLY: 1 ADMIN, 5 DEPARTMENT_OFFICER, 5 STUDENT
     const users: User[] = await dataSource.manager.save(User, [
-      // Admin
-      { name: 'Admin User', email: 'admin@uniserve.edu', password: hashedPassword, role: UserRole.ADMIN, isActive: true },
-      // IT Department Officers
-      { name: 'Ali Khan', email: 'ali.khan@uniserve.edu', password: hashedPassword, role: UserRole.DEPARTMENT_OFFICER, departmentId: departments[0].id, isActive: true },
-      { name: 'Sara Ahmed', email: 'sara.ahmed@uniserve.edu', password: hashedPassword, role: UserRole.DEPARTMENT_OFFICER, departmentId: departments[0].id, isActive: true },
-      // Maintenance Officers
-      { name: 'Hassan Ali', email: 'hassan.ali@uniserve.edu', password: hashedPassword, role: UserRole.DEPARTMENT_OFFICER, departmentId: departments[1].id, isActive: true },
-      // Faculty
-      { name: 'Dr. Fatima Noor', email: 'fatima.noor@uniserve.edu', password: hashedPassword, role: UserRole.FACULTY, isActive: true },
-      { name: 'Prof. Ahmed Raza', email: 'ahmed.raza@uniserve.edu', password: hashedPassword, role: UserRole.FACULTY, isActive: true },
-      // Students
-      { name: 'Muhammad Farooq', email: 'muhammad.farooq@uniserve.edu', registrationId: '242751', password: hashedPassword, role: UserRole.STUDENT, isActive: true },
-      { name: 'Urwa Imran', email: 'urwa.imran@uniserve.edu', registrationId: '242703', password: hashedPassword, role: UserRole.STUDENT, isActive: true },
-      { name: 'Ayesha Malik', email: 'ayesha.malik@uniserve.edu', registrationId: '242500', password: hashedPassword, role: UserRole.STUDENT, isActive: true },
-      { name: 'Bilal Hussain', email: 'bilal.hussain@uniserve.edu', registrationId: '242501', password: hashedPassword, role: UserRole.STUDENT, isActive: true },
-      { name: 'Zainab Tariq', email: 'zainab.tariq@uniserve.edu', registrationId: '242502', password: hashedPassword, role: UserRole.STUDENT, isActive: true },
-      { name: 'Omar Farooq', email: 'omar.farooq@uniserve.edu', registrationId: '242503', password: hashedPassword, role: UserRole.STUDENT, isActive: true },
-      { name: 'Hina Aslam', email: 'hina.aslam@uniserve.edu', registrationId: '242504', password: hashedPassword, role: UserRole.STUDENT, isActive: true },
-      { name: 'Kamran Yousaf', email: 'kamran.yousaf@uniserve.edu', registrationId: '242505', password: hashedPassword, role: UserRole.STUDENT, isActive: true },
-      { name: 'Maryam Siddique', email: 'maryam.siddique@uniserve.edu', registrationId: '242506', password: hashedPassword, role: UserRole.STUDENT, isActive: true },
+      {
+        name: 'Admin User',
+        email: 'admin@uniserve.edu',
+        password: hashedPassword,
+        role: UserRole.ADMIN,
+        isActive: true,
+      },
+      {
+        name: 'Ali Khan',
+        email: 'ali.khan@uniserve.edu',
+        password: hashedPassword,
+        role: UserRole.DEPARTMENT_OFFICER,
+        departmentId: departments[0].id,
+        isActive: true,
+      },
+      {
+        name: 'Sara Ahmed',
+        email: 'sara.ahmed@uniserve.edu',
+        password: hashedPassword,
+        role: UserRole.DEPARTMENT_OFFICER,
+        departmentId: departments[1].id,
+        isActive: true,
+      },
+      {
+        name: 'Hassan Ali',
+        email: 'hassan.ali@uniserve.edu',
+        password: hashedPassword,
+        role: UserRole.DEPARTMENT_OFFICER,
+        departmentId: departments[2].id,
+        isActive: true,
+      },
+      {
+        name: 'Fatima Noor',
+        email: 'fatima.noor@uniserve.edu',
+        password: hashedPassword,
+        role: UserRole.DEPARTMENT_OFFICER,
+        departmentId: departments[3].id,
+        isActive: true,
+      },
+      {
+        name: 'Ahmed Raza',
+        email: 'ahmed.raza@uniserve.edu',
+        password: hashedPassword,
+        role: UserRole.DEPARTMENT_OFFICER,
+        departmentId: departments[4].id,
+        isActive: true,
+      },
+      {
+        name: 'Muhammad Farooq',
+        email: 'muhammad.farooq@uniserve.edu',
+        registrationId: '242751',
+        password: hashedPassword,
+        role: UserRole.STUDENT,
+        isActive: true,
+      },
+      {
+        name: 'Urwa Imran',
+        email: 'urwa.imran@uniserve.edu',
+        registrationId: '242703',
+        password: hashedPassword,
+        role: UserRole.STUDENT,
+        isActive: true,
+      },
+      {
+        name: 'Ayesha Malik',
+        email: 'ayesha.malik@uniserve.edu',
+        registrationId: '242500',
+        password: hashedPassword,
+        role: UserRole.STUDENT,
+        isActive: true,
+      },
+      {
+        name: 'Bilal Hussain',
+        email: 'bilal.hussain@uniserve.edu',
+        registrationId: '242501',
+        password: hashedPassword,
+        role: UserRole.STUDENT,
+        isActive: true,
+      },
+      {
+        name: 'Zainab Tariq',
+        email: 'zainab.tariq@uniserve.edu',
+        registrationId: '242502',
+        password: hashedPassword,
+        role: UserRole.STUDENT,
+        isActive: true,
+      },
     ]);
-    console.log(`Created ${users.length} users`);
+    console.log(`Created ${users.length} users (1 admin, 5 officers, 5 students)`);
 
-    // Create Facilities (20+)
+    const admin = users[0];
+    const officers = users.slice(1, 6);
+    const students = users.slice(6);
+
+    // Facilities
     const facilities = await dataSource.manager.save(Facility, [
-      // Labs
-      { name: 'Computer Lab 1', type: 'Lab', building: 'Block A', roomNumber: '101', capacity: 40, amenities: 'Computers, Projector, AC', isAvailable: true },
-      { name: 'Computer Lab 2', type: 'Lab', building: 'Block A', roomNumber: '102', capacity: 40, amenities: 'Computers, Projector, AC', isAvailable: true },
-      { name: 'Physics Lab', type: 'Lab', building: 'Block B', roomNumber: '201', capacity: 30, amenities: 'Lab Equipment, Safety Gear', isAvailable: true },
-      { name: 'Chemistry Lab', type: 'Lab', building: 'Block B', roomNumber: '202', capacity: 30, amenities: 'Lab Equipment, Safety Gear', isAvailable: true },
-      { name: 'Electronics Lab', type: 'Lab', building: 'Block C', roomNumber: '301', capacity: 25, amenities: 'Workbenches, Tools, Equipment', isAvailable: true },
-      // Classrooms
-      { name: 'Classroom 101', type: 'Classroom', building: 'Block A', roomNumber: '110', capacity: 60, amenities: 'Whiteboard, Projector', isAvailable: true },
-      { name: 'Classroom 102', type: 'Classroom', building: 'Block A', roomNumber: '111', capacity: 60, amenities: 'Whiteboard, Projector', isAvailable: true },
-      { name: 'Classroom 201', type: 'Classroom', building: 'Block B', roomNumber: '210', capacity: 50, amenities: 'Whiteboard, Smart Board', isAvailable: true },
-      { name: 'Classroom 202', type: 'Classroom', building: 'Block B', roomNumber: '211', capacity: 50, amenities: 'Whiteboard, Smart Board', isAvailable: true },
-      { name: 'Seminar Room 1', type: 'Seminar', building: 'Block C', roomNumber: '310', capacity: 80, amenities: 'Audio System, Projector, AC', isAvailable: true },
-      // Halls
-      { name: 'Main Auditorium', type: 'Hall', building: 'Main Block', roomNumber: 'Ground', capacity: 500, amenities: 'Stage, Audio/Video, AC', isAvailable: true },
-      { name: 'Conference Hall', type: 'Hall', building: 'Admin Block', roomNumber: '1st Floor', capacity: 150, amenities: 'Conference Table, Projector', isAvailable: true },
-      { name: 'Multipurpose Hall', type: 'Hall', building: 'Block D', roomNumber: 'Ground', capacity: 300, amenities: 'Stage, Audio System', isAvailable: true },
-      // Sports
-      { name: 'Basketball Court', type: 'Sports', building: 'Sports Complex', roomNumber: 'Outdoor', capacity: 100, amenities: 'Court, Seating', isAvailable: true },
-      { name: 'Indoor Sports Hall', type: 'Sports', building: 'Sports Complex', roomNumber: 'Indoor', capacity: 200, amenities: 'Badminton, Table Tennis', isAvailable: true },
-      // Libraries
-      { name: 'Main Library', type: 'Library', building: 'Library Block', roomNumber: 'All Floors', capacity: 200, amenities: 'Books, Computers, Study Areas', isAvailable: true },
-      { name: 'Reference Section', type: 'Library', building: 'Library Block', roomNumber: '2nd Floor', capacity: 50, amenities: 'Reference Books, Silent Zone', isAvailable: true },
-      // Meeting Rooms
-      { name: 'Meeting Room A', type: 'Meeting', building: 'Admin Block', roomNumber: '201', capacity: 15, amenities: 'Conference Table, Projector', isAvailable: true },
-      { name: 'Meeting Room B', type: 'Meeting', building: 'Admin Block', roomNumber: '202', capacity: 10, amenities: 'Whiteboard, Video Conf', isAvailable: true },
-      { name: 'Faculty Lounge', type: 'Lounge', building: 'Block A', roomNumber: '301', capacity: 20, amenities: 'Seating, Coffee Machine', isAvailable: true },
-      { name: 'Student Common Room', type: 'Common', building: 'Block C', roomNumber: 'Ground', capacity: 50, amenities: 'Seating, TV, Vending Machines', isAvailable: true },
+      {
+        name: 'Computer Lab 1',
+        type: 'Lab',
+        building: 'Block A',
+        roomNumber: '101',
+        capacity: 40,
+        amenities: 'Computers, Projector, AC',
+        isAvailable: true,
+      },
+      {
+        name: 'Computer Lab 2',
+        type: 'Lab',
+        building: 'Block A',
+        roomNumber: '102',
+        capacity: 40,
+        amenities: 'Computers, Projector, AC',
+        isAvailable: true,
+      },
+      {
+        name: 'Physics Lab',
+        type: 'Lab',
+        building: 'Block B',
+        roomNumber: '201',
+        capacity: 30,
+        amenities: 'Lab Equipment, Safety Gear',
+        isAvailable: true,
+      },
+      {
+        name: 'Classroom 101',
+        type: 'Classroom',
+        building: 'Block A',
+        roomNumber: '110',
+        capacity: 60,
+        amenities: 'Whiteboard, Projector',
+        isAvailable: true,
+      },
+      {
+        name: 'Classroom 201',
+        type: 'Classroom',
+        building: 'Block B',
+        roomNumber: '210',
+        capacity: 50,
+        amenities: 'Whiteboard, Smart Board',
+        isAvailable: true,
+      },
+      {
+        name: 'Main Auditorium',
+        type: 'Hall',
+        building: 'Main Block',
+        roomNumber: 'Ground',
+        capacity: 500,
+        amenities: 'Stage, Audio/Video, AC',
+        isAvailable: true,
+      },
+      {
+        name: 'Conference Hall',
+        type: 'Hall',
+        building: 'Admin Block',
+        roomNumber: '1st Floor',
+        capacity: 150,
+        amenities: 'Conference Table, Projector',
+        isAvailable: true,
+      },
+      {
+        name: 'Multipurpose Hall',
+        type: 'Hall',
+        building: 'Block D',
+        roomNumber: 'Ground',
+        capacity: 300,
+        amenities: 'Stage, Audio System',
+        isAvailable: true,
+      },
+      {
+        name: 'Basketball Court',
+        type: 'Sports',
+        building: 'Sports Complex',
+        roomNumber: 'Outdoor',
+        capacity: 100,
+        amenities: 'Court, Seating',
+        isAvailable: true,
+      },
+      {
+        name: 'Main Library',
+        type: 'Library',
+        building: 'Library Block',
+        roomNumber: 'All Floors',
+        capacity: 200,
+        amenities: 'Books, Computers, Study Areas',
+        isAvailable: true,
+      },
+      {
+        name: 'Meeting Room A',
+        type: 'Meeting',
+        building: 'Admin Block',
+        roomNumber: '201',
+        capacity: 15,
+        amenities: 'Conference Table, Projector',
+        isAvailable: true,
+      },
+      {
+        name: 'Student Common Room',
+        type: 'Common',
+        building: 'Block C',
+        roomNumber: 'Ground',
+        capacity: 50,
+        amenities: 'Seating, TV, Vending Machines',
+        isAvailable: true,
+      },
     ]);
     console.log(`Created ${facilities.length} facilities`);
 
-    // Create 100+ Complaints with varied statuses and dates
-    const complaints: Partial<Complaint>[] = [];
-    const statuses = [ComplaintStatus.SUBMITTED, ComplaintStatus.ASSIGNED, ComplaintStatus.IN_PROGRESS, ComplaintStatus.RESOLVED, ComplaintStatus.CLOSED];
-    const priorities = [Priority.LOW, Priority.MEDIUM, Priority.HIGH, Priority.URGENT];
-    const titles = [
+    // Announcements (admin only)
+    const announcements = await dataSource.manager.save(Announcement, [
+      {
+        title: 'Welcome to Spring 2026 Semester',
+        content:
+          'Classes begin next Monday. Please check your timetables on the student portal and renew library cards.',
+        createdById: admin.id,
+        isActive: true,
+      },
+      {
+        title: 'Campus WiFi Maintenance Window',
+        content:
+          'IT will perform scheduled maintenance on Saturday 2am–5am. Expect brief connectivity interruptions.',
+        createdById: admin.id,
+        targetRole: UserRole.STUDENT,
+        isActive: true,
+      },
+      {
+        title: 'Officer Briefing — Safety Protocols',
+        content:
+          'All department officers must review updated campus safety protocols before Friday.',
+        createdById: admin.id,
+        targetRole: UserRole.DEPARTMENT_OFFICER,
+        isActive: true,
+      },
+      {
+        title: 'Air University Career Fair Reminder',
+        content:
+          'Bring your CVs and student IDs. Dress code: business casual. Registration closes 48 hours before the event.',
+        createdById: admin.id,
+        isActive: true,
+      },
+    ]);
+    console.log(`Created ${announcements.length} announcements`);
+
+    // Complaints (~20)
+    const complaintTitles = [
       'WiFi not working in Lab',
       'Broken chair in classroom',
       'Projector malfunction',
@@ -125,226 +359,524 @@ async function seed() {
       'Water cooler empty',
       'Lights not working',
     ];
+    const statuses = [
+      ComplaintStatus.SUBMITTED,
+      ComplaintStatus.ASSIGNED,
+      ComplaintStatus.IN_PROGRESS,
+      ComplaintStatus.RESOLVED,
+      ComplaintStatus.CLOSED,
+    ];
+    const priorities = [
+      Priority.LOW,
+      Priority.MEDIUM,
+      Priority.HIGH,
+      Priority.URGENT,
+    ];
 
-    for (let i = 0; i < 120; i++) {
-      const daysAgo = Math.floor(Math.random() * 90);
+    const complaints: Partial<Complaint>[] = [];
+    for (let i = 0; i < 20; i++) {
+      const daysAgo = Math.floor(Math.random() * 45);
       complaints.push({
-        title: `${titles[i % titles.length]} - Report #${i + 1}`,
-        description: `Detailed description of issue #${i + 1}. This needs attention.`,
-        status: statuses[Math.floor(Math.random() * statuses.length)],
-        priority: priorities[Math.floor(Math.random() * priorities.length)],
-        submittedById: users[6 + (i % 9)].id,
+        title: `${complaintTitles[i % complaintTitles.length]} #${i + 1}`,
+        description: `Detailed description of campus issue #${i + 1}. Reported via UniServe.`,
+        status: statuses[i % statuses.length],
+        priority: priorities[i % priorities.length],
+        submittedById: students[i % students.length].id,
         departmentId: departments[i % departments.length].id,
         predictedDepartment: departments[i % departments.length].name,
-        aiConfidence: 0.75 + Math.random() * 0.24,
-        assignedToId: i % 3 === 0 ? users[1 + (i % 3)].id : null,
+        aiConfidence: 0.7 + Math.random() * 0.25,
+        assignedToId: i % 2 === 0 ? officers[i % officers.length].id : null,
         createdAt: new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000),
       });
     }
     await dataSource.manager.save(Complaint, complaints);
     console.log(`Created ${complaints.length} complaints`);
 
-    // Create some Bookings
+    // Bookings (mix pending/approved)
     const bookings: Partial<Booking>[] = [];
-    for (let i = 0; i < 30; i++) {
-      const startDate = new Date(Date.now() + (i - 15) * 24 * 60 * 60 * 1000);
-      startDate.setHours(9 + (i % 8), 0, 0, 0);
+    for (let i = 0; i < 12; i++) {
+      const startDate = new Date(Date.now() + (i - 4) * 24 * 60 * 60 * 1000);
+      startDate.setHours(9 + (i % 6), 0, 0, 0);
       const endDate = new Date(startDate);
       endDate.setHours(startDate.getHours() + 2);
-      
+
       bookings.push({
-        userId: users[6 + (i % 9)].id,
+        userId: students[i % students.length].id,
         facilityId: facilities[i % facilities.length].id,
         startTime: startDate,
         endTime: endDate,
-        purpose: `Event/Meeting #${i + 1}`,
-        status: i < 20 ? BookingStatus.APPROVED : BookingStatus.PENDING,
+        purpose: `Study group / event booking #${i + 1}`,
+        status: i < 7 ? BookingStatus.APPROVED : BookingStatus.PENDING,
       });
     }
     await dataSource.manager.save(Booking, bookings);
     console.log(`Created ${bookings.length} bookings`);
 
-    // Create Maintenance Requests
-    const maintenanceRequests: Partial<MaintenanceRequest>[] = [];
-    for (let i = 0; i < 25; i++) {
-      const daysAgo = Math.floor(Math.random() * 60);
-      maintenanceRequests.push({
-        title: `Maintenance Issue #${i + 1}`,
-        description: `Facility requires maintenance. Issue details #${i + 1}.`,
-        status: [MaintenanceStatus.REPORTED, MaintenanceStatus.ASSIGNED, MaintenanceStatus.IN_PROGRESS, MaintenanceStatus.COMPLETED][i % 4],
-        priority: priorities[i % priorities.length],
-        facilityId: facilities[i % facilities.length].id,
-        requesterId: users[6 + (i % 9)].id,
-        assignedToId: i % 2 === 0 ? users[3].id : null,
-        createdAt: new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000),
-      });
-    }
-    await dataSource.manager.save(MaintenanceRequest, maintenanceRequests);
+    // Maintenance (mix moderation + workflow status)
+    const maintenanceRequests = await dataSource.manager.save(
+      MaintenanceRequest,
+      [
+        {
+          title: 'Flickering lights in Lab 1',
+          description: 'Several ceiling lights flicker during evening labs.',
+          status: MaintenanceStatus.REPORTED,
+          priority: Priority.MEDIUM,
+          facilityId: facilities[0].id,
+          requesterId: students[0].id,
+          moderationStatus: ModerationStatus.APPROVED,
+          reviewedById: admin.id,
+          reviewedAt: new Date(),
+          aiSpamScore: 0.05,
+          aiReviewNote: 'Seed approved',
+        },
+        {
+          title: 'AC unit loud in Classroom 101',
+          description: 'Air conditioner makes grinding noise and cools poorly.',
+          status: MaintenanceStatus.ASSIGNED,
+          priority: Priority.HIGH,
+          facilityId: facilities[3].id,
+          requesterId: students[1].id,
+          assignedToId: officers[1].id,
+          moderationStatus: ModerationStatus.APPROVED,
+          reviewedById: admin.id,
+          reviewedAt: new Date(),
+          aiSpamScore: 0.08,
+          aiReviewNote: 'Seed approved',
+        },
+        {
+          title: 'Broken projector mount',
+          description: 'Projector mount is loose in Conference Hall.',
+          status: MaintenanceStatus.IN_PROGRESS,
+          priority: Priority.HIGH,
+          facilityId: facilities[6].id,
+          requesterId: students[2].id,
+          assignedToId: officers[1].id,
+          moderationStatus: ModerationStatus.APPROVED,
+          reviewedById: admin.id,
+          reviewedAt: new Date(),
+        },
+        {
+          title: 'Pending: Water leak near Library',
+          description: 'Small water leak near the entrance mat needs inspection.',
+          status: MaintenanceStatus.REPORTED,
+          priority: Priority.MEDIUM,
+          facilityId: facilities[9].id,
+          requesterId: students[3].id,
+          moderationStatus: ModerationStatus.AI_APPROVED,
+          aiSpamScore: 0.12,
+          aiReviewNote: 'No spam signals detected',
+        },
+        {
+          title: 'FREE MONEY click here for crypto prize',
+          description: 'Visit http://spam.example and http://bit.ly/win now VIAGRA',
+          status: MaintenanceStatus.REPORTED,
+          priority: Priority.LOW,
+          facilityId: facilities[11].id,
+          requesterId: students[4].id,
+          moderationStatus: ModerationStatus.SPAM,
+          aiSpamScore: 0.95,
+          aiReviewNote: 'Flagged as spam (free money, click here, crypto, viagra, multiple_urls)',
+        },
+        {
+          title: 'Door hinge squeak Common Room',
+          description: 'Entrance door hinge needs oiling; loud squeak.',
+          status: MaintenanceStatus.COMPLETED,
+          priority: Priority.LOW,
+          facilityId: facilities[11].id,
+          requesterId: students[0].id,
+          assignedToId: officers[1].id,
+          completedAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
+          moderationStatus: ModerationStatus.APPROVED,
+          reviewedById: admin.id,
+          reviewedAt: new Date(),
+        },
+      ],
+    );
     console.log(`Created ${maintenanceRequests.length} maintenance requests`);
 
-    // Create Past Papers / Teacher Reviews / Events (requires AddCampusModules migration)
-    const facultyUsers = users.filter((u) => u.role === UserRole.FACULTY);
-    const studentUsers = users.filter((u) => u.role === UserRole.STUDENT);
+    // Past papers: 6+ approved CS + 2 pending + 1 spam
+    const pastPapers = await dataSource.manager.save(PastPaper, [
+      {
+        title: 'CS101 Introduction to Programming Midterm',
+        courseCode: 'CS101',
+        courseName: 'Introduction to Programming',
+        semester: 'Fall',
+        year: 2024,
+        departmentId: departments[0].id,
+        uploadedById: officers[0].id,
+        description: 'Covers variables, loops, functions, and basic algorithms.',
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+        aiSpamScore: 0.02,
+        aiReviewNote: 'Seed approved',
+      },
+      {
+        title: 'CS201 Object-Oriented Programming Final',
+        courseCode: 'CS201',
+        courseName: 'Object-Oriented Programming',
+        semester: 'Spring',
+        year: 2025,
+        departmentId: departments[0].id,
+        uploadedById: officers[0].id,
+        description: 'Inheritance, polymorphism, and design patterns.',
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+      },
+      {
+        title: 'CS301 Data Structures Midterm Spring 2025',
+        courseCode: 'CS301',
+        courseName: 'Data Structures',
+        semester: 'Spring',
+        year: 2025,
+        departmentId: departments[0].id,
+        fileUrl: 'https://storage.uniserve.edu/papers/cs301-mid-2025.pdf',
+        uploadedById: officers[3].id,
+        description: 'Trees, graphs, hashing, and complexity analysis.',
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+      },
+      {
+        title: 'CS401 Operating Systems Final Fall 2024',
+        courseCode: 'CS401',
+        courseName: 'Operating Systems',
+        semester: 'Fall',
+        year: 2024,
+        departmentId: departments[0].id,
+        uploadedById: officers[0].id,
+        description: 'Processes, scheduling, memory management, and concurrency.',
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+      },
+      {
+        title: 'CS421 Database Systems Quiz Pack',
+        courseCode: 'CS421',
+        courseName: 'Database Systems',
+        semester: 'Spring',
+        year: 2025,
+        departmentId: departments[0].id,
+        uploadedById: officers[3].id,
+        description: 'SQL, normalization, indexing, and transactions.',
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+      },
+      {
+        title: 'CS450 Computer Networks Midterm',
+        courseCode: 'CS450',
+        courseName: 'Computer Networks',
+        semester: 'Fall',
+        year: 2025,
+        departmentId: departments[0].id,
+        uploadedById: officers[0].id,
+        description: 'OSI model, TCP/IP, routing, and network security basics.',
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+      },
+      {
+        title: 'CS301 Practice Set — Pending Review',
+        courseCode: 'CS301',
+        courseName: 'Data Structures',
+        semester: 'Spring',
+        year: 2026,
+        departmentId: departments[0].id,
+        uploadedById: students[0].id,
+        description: 'Student-uploaded practice questions awaiting admin approval.',
+        moderationStatus: ModerationStatus.PENDING,
+        aiSpamScore: null,
+        aiReviewNote: null,
+      },
+      {
+        title: 'CS401 Lab Manual Draft',
+        courseCode: 'CS401',
+        courseName: 'Operating Systems',
+        semester: 'Spring',
+        year: 2026,
+        departmentId: departments[0].id,
+        uploadedById: students[1].id,
+        description: 'Draft lab exercises; AI approved, awaiting final admin approve.',
+        moderationStatus: ModerationStatus.AI_APPROVED,
+        aiSpamScore: 0.1,
+        aiReviewNote: 'No spam signals detected',
+      },
+      {
+        title: 'CLICK HERE FREE MONEY CRYPTO NOTES!!!!!',
+        courseCode: 'CS999',
+        courseName: 'Spam Course',
+        semester: 'Fall',
+        year: 2026,
+        uploadedById: students[4].id,
+        description: 'Buy viagra and get free money http://spam1.example http://spam2.example',
+        moderationStatus: ModerationStatus.SPAM,
+        aiSpamScore: 0.98,
+        aiReviewNote: 'Flagged as spam (free money, click here, crypto, viagra, multiple_urls, excessive_caps)',
+      },
+    ]);
+    console.log(`Created ${pastPapers.length} past papers`);
 
-    try {
-      const pastPapers = await dataSource.manager.save(PastPaper, [
-        {
-          title: 'CS301 Midterm Spring 2025',
-          courseCode: 'CS301',
-          courseName: 'Data Structures',
-          semester: 'Spring',
-          year: 2025,
-          departmentId: departments[0].id,
-          fileUrl: 'https://storage.uniserve.edu/papers/cs301-mid-2025.pdf',
-          uploadedById: facultyUsers[0].id,
-          description: 'Midterm exam with answer key',
-        },
-        {
-          title: 'CS301 Final Fall 2024',
-          courseCode: 'CS301',
-          courseName: 'Data Structures',
-          semester: 'Fall',
-          year: 2024,
-          departmentId: departments[0].id,
-          fileUrl: 'https://storage.uniserve.edu/papers/cs301-final-2024.pdf',
-          uploadedById: facultyUsers[0].id,
-          description: 'Final exam paper',
-        },
-        {
-          title: 'CS401 Quiz 2 Spring 2025',
-          courseCode: 'CS401',
-          courseName: 'Operating Systems',
-          semester: 'Spring',
-          year: 2025,
-          departmentId: departments[0].id,
-          fileUrl: 'https://storage.uniserve.edu/papers/cs401-quiz2-2025.pdf',
-          uploadedById: facultyUsers[1]?.id ?? facultyUsers[0].id,
-        },
-        {
-          title: 'EE201 Midterm Fall 2024',
-          courseCode: 'EE201',
-          courseName: 'Circuit Analysis',
-          semester: 'Fall',
-          year: 2024,
-          fileUrl: 'https://storage.uniserve.edu/papers/ee201-mid-2024.pdf',
-          uploadedById: facultyUsers[1]?.id ?? facultyUsers[0].id,
-          description: 'Includes numerical problems',
-        },
-      ]);
-      console.log(`Created ${pastPapers.length} past papers`);
+    // Teacher reviews (mix)
+    const teacherReviews = await dataSource.manager.save(TeacherReview, [
+      {
+        teacherName: 'Dr. Sana Iqbal',
+        department: 'Computer Science',
+        courseCode: 'CS301',
+        rating: 5,
+        comment: 'Excellent teaching style and very approachable during office hours.',
+        studentId: students[0].id,
+        isAnonymous: true,
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+        aiSpamScore: 0.04,
+        aiReviewNote: 'Seed approved',
+      },
+      {
+        teacherName: 'Dr. Sana Iqbal',
+        department: 'Computer Science',
+        courseCode: 'CS301',
+        rating: 4,
+        comment: 'Clear lectures, tough but fair exams.',
+        studentId: students[1].id,
+        isAnonymous: true,
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+      },
+      {
+        teacherName: 'Prof. Imran Shah',
+        department: 'Computer Science',
+        courseCode: 'CS401',
+        rating: 5,
+        comment: 'Great real-world examples in OS concepts.',
+        studentId: students[2].id,
+        isAnonymous: false,
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+      },
+      {
+        teacherName: 'Prof. Imran Shah',
+        department: 'Computer Science',
+        courseCode: 'CS401',
+        rating: 3,
+        comment: 'Good content but pace is a bit fast for beginners.',
+        studentId: students[3].id,
+        isAnonymous: true,
+        moderationStatus: ModerationStatus.AI_APPROVED,
+        aiSpamScore: 0.09,
+        aiReviewNote: 'No spam signals detected',
+      },
+      {
+        teacherName: 'Dr. Nadia Khan',
+        department: 'Computer Science',
+        courseCode: 'CS421',
+        rating: 5,
+        comment: 'Helpful feedback on database projects every week.',
+        studentId: students[4].id,
+        isAnonymous: true,
+        moderationStatus: ModerationStatus.PENDING,
+      },
+      {
+        teacherName: 'Spam Professor',
+        department: 'Marketing',
+        rating: 1,
+        comment: 'CLICK HERE for free money and crypto giveaway VIAGRA!!!',
+        studentId: students[4].id,
+        isAnonymous: true,
+        moderationStatus: ModerationStatus.SPAM,
+        aiSpamScore: 0.92,
+        aiReviewNote: 'Flagged as spam (free money, click here, crypto, viagra, excessive_caps)',
+      },
+    ]);
+    console.log(`Created ${teacherReviews.length} teacher reviews`);
 
-      const teacherReviews = await dataSource.manager.save(TeacherReview, [
-        {
-          teacherName: 'Dr. Fatima Noor',
-          department: 'Computer Science',
-          courseCode: 'CS301',
-          rating: 5,
-          comment: 'Excellent teaching style and very approachable.',
-          studentId: studentUsers[0].id,
-          isAnonymous: true,
-        },
-        {
-          teacherName: 'Dr. Fatima Noor',
-          department: 'Computer Science',
-          courseCode: 'CS301',
-          rating: 4,
-          comment: 'Clear lectures, tough but fair exams.',
-          studentId: studentUsers[1].id,
-          isAnonymous: true,
-        },
-        {
-          teacherName: 'Prof. Ahmed Raza',
-          department: 'Computer Science',
-          courseCode: 'CS401',
-          rating: 5,
-          comment: 'Great real-world examples in OS concepts.',
-          studentId: studentUsers[2].id,
-          isAnonymous: false,
-        },
-        {
-          teacherName: 'Prof. Ahmed Raza',
-          department: 'Computer Science',
-          courseCode: 'CS401',
-          rating: 3,
-          comment: 'Good content but pace is a bit fast.',
-          studentId: studentUsers[3].id,
-          isAnonymous: true,
-        },
-        {
-          teacherName: 'Dr. Fatima Noor',
-          department: 'Computer Science',
-          rating: 5,
-          comment: 'Helpful office hours every week.',
-          studentId: studentUsers[4].id,
-          isAnonymous: true,
-        },
-      ]);
-      console.log(`Created ${teacherReviews.length} teacher reviews`);
+    // Events: mix of Air University campus + Islamabad city
+    const events = (await dataSource.manager.save(CampusEvent, [
+      {
+        title: 'Air University Tech Career Fair 2026',
+        description:
+          'Meet recruiters from top tech companies across Pakistan. Bring your CV and student ID.',
+        location: 'Main Auditorium, Air University',
+        city: 'Islamabad',
+        venueType: VenueType.UNIVERSITY,
+        startTime: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+        endTime: new Date(
+          Date.now() + 14 * 24 * 60 * 60 * 1000 + 8 * 60 * 60 * 1000,
+        ),
+        capacity: 300,
+        createdById: admin.id,
+        status: EventStatus.UPCOMING,
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+      },
+      {
+        title: 'AU Hackathon — Code for Campus',
+        description:
+          '24-hour student hackathon focused on campus services and sustainability.',
+        location: 'Computer Lab 1 & Lab 2',
+        city: 'Islamabad',
+        venueType: VenueType.UNIVERSITY,
+        startTime: new Date(Date.now() + 21 * 24 * 60 * 60 * 1000),
+        endTime: new Date(
+          Date.now() + 22 * 24 * 60 * 60 * 1000,
+        ),
+        capacity: 80,
+        createdById: officers[0].id,
+        status: EventStatus.UPCOMING,
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+      },
+      {
+        title: 'Faisal Mosque Cultural Night',
+        description:
+          'Evening of poetry, music, and cultural stalls near Faisal Mosque — open to AU students.',
+        location: 'Faisal Mosque Grounds',
+        city: 'Islamabad',
+        venueType: VenueType.CITY,
+        startTime: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000),
+        endTime: new Date(
+          Date.now() + 10 * 24 * 60 * 60 * 1000 + 4 * 60 * 60 * 1000,
+        ),
+        capacity: 200,
+        createdById: admin.id,
+        status: EventStatus.UPCOMING,
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+      },
+      {
+        title: 'Islamabad Startup Meetup @ NSTP',
+        description:
+          'Network with founders and investors at the National Science & Technology Park.',
+        location: 'NSTP, NUST',
+        city: 'Islamabad',
+        venueType: VenueType.CITY,
+        startTime: new Date(Date.now() + 18 * 24 * 60 * 60 * 1000),
+        endTime: new Date(
+          Date.now() + 18 * 24 * 60 * 60 * 1000 + 3 * 60 * 60 * 1000,
+        ),
+        capacity: 120,
+        createdById: officers[2].id,
+        status: EventStatus.UPCOMING,
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+      },
+      {
+        title: 'AU Orientation Welcome Day',
+        description: 'Welcome session for new students with campus tours.',
+        location: 'Multipurpose Hall',
+        city: 'Islamabad',
+        venueType: VenueType.UNIVERSITY,
+        startTime: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
+        endTime: new Date(
+          Date.now() - 30 * 24 * 60 * 60 * 1000 + 5 * 60 * 60 * 1000,
+        ),
+        capacity: 400,
+        createdById: admin.id,
+        status: EventStatus.COMPLETED,
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+      },
+      {
+        title: 'Centaurus Food Festival Meetup',
+        description:
+          'Casual student meetup at Centaurus Mall food court — RSVP required.',
+        location: 'Centaurus Mall',
+        city: 'Islamabad',
+        venueType: VenueType.CITY,
+        startTime: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        endTime: new Date(
+          Date.now() + 7 * 24 * 60 * 60 * 1000 + 3 * 60 * 60 * 1000,
+        ),
+        capacity: 50,
+        createdById: students[0].id,
+        status: EventStatus.UPCOMING,
+        moderationStatus: ModerationStatus.AI_APPROVED,
+        aiSpamScore: 0.11,
+        aiReviewNote: 'No spam signals detected',
+      },
+      {
+        title: 'AI Workshop Series — ML Basics',
+        description:
+          'Hands-on workshop covering ML fundamentals and campus AI tools.',
+        location: 'Seminar Room / Computer Lab 1',
+        city: 'Islamabad',
+        venueType: VenueType.UNIVERSITY,
+        startTime: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000),
+        endTime: new Date(
+          Date.now() + 5 * 24 * 60 * 60 * 1000 + 3 * 60 * 60 * 1000,
+        ),
+        capacity: 40,
+        createdById: officers[0].id,
+        status: EventStatus.UPCOMING,
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+      },
+    ])) as CampusEvent[];
+    console.log(`Created ${events.length} campus events`);
 
-      const events = await dataSource.manager.save(CampusEvent, [
-        {
-          title: 'Tech Career Fair 2026',
-          description: 'Meet recruiters from top tech companies across Pakistan.',
-          location: 'Main Auditorium',
-          startTime: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
-          endTime: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000 + 8 * 60 * 60 * 1000),
-          capacity: 200,
-          createdById: facultyUsers[0].id,
-          status: EventStatus.UPCOMING,
-        },
-        {
-          title: 'AI Workshop Series',
-          description: 'Hands-on workshop covering ML fundamentals and campus AI tools.',
-          location: 'Computer Lab 1',
-          startTime: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-          endTime: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000 + 3 * 60 * 60 * 1000),
-          capacity: 40,
-          createdById: facultyUsers[1]?.id ?? facultyUsers[0].id,
-          status: EventStatus.UPCOMING,
-        },
-        {
-          title: 'Orientation Welcome Day',
-          description: 'Welcome session for new students with campus tours.',
-          location: 'Multipurpose Hall',
-          startTime: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
-          endTime: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000 + 5 * 60 * 60 * 1000),
-          capacity: 300,
-          createdById: users[0].id,
-          status: EventStatus.COMPLETED,
-        },
-      ]);
-      console.log(`Created ${events.length} campus events`);
-
-      const eventRegistrations = await dataSource.manager.save(EventRegistration, [
+    const eventRegistrations = await dataSource.manager.save(
+      EventRegistration,
+      [
         {
           eventId: events[0].id,
-          userId: studentUsers[0].id,
+          userId: students[0].id,
           status: EventRegistrationStatus.REGISTERED,
+          barcode: barcode(),
         },
         {
           eventId: events[0].id,
-          userId: studentUsers[1].id,
+          userId: students[1].id,
           status: EventRegistrationStatus.REGISTERED,
+          barcode: barcode(),
         },
         {
           eventId: events[1].id,
-          userId: studentUsers[0].id,
+          userId: students[0].id,
           status: EventRegistrationStatus.REGISTERED,
+          barcode: barcode(),
         },
-      ]);
-      console.log(`Created ${eventRegistrations.length} event registrations`);
-    } catch (err) {
-      console.warn(
-        'Skipped past papers / teacher reviews / events seed (run AddCampusModules migration first):',
-        (err as Error).message,
-      );
-    }
+        {
+          eventId: events[2].id,
+          userId: students[2].id,
+          status: EventRegistrationStatus.REGISTERED,
+          barcode: barcode(),
+        },
+        {
+          eventId: events[3].id,
+          userId: students[1].id,
+          status: EventRegistrationStatus.REGISTERED,
+          barcode: barcode(),
+        },
+        {
+          eventId: events[6].id,
+          userId: students[3].id,
+          status: EventRegistrationStatus.WAITLISTED,
+          barcode: barcode(),
+        },
+      ],
+    );
+    console.log(`Created ${eventRegistrations.length} event registrations`);
 
     console.log('\n✅ Seeding completed successfully!');
-    console.log('\nTest Credentials:');
-    console.log('Admin: admin@uniserve.edu / password123');
-    console.log('Officer: ali.khan@uniserve.edu / password123');
-    console.log('Student: muhammad.farooq@uniserve.edu / password123');
+    console.log('\nTest Credentials (password for all: password123)');
+    console.log('Admin:    admin@uniserve.edu');
+    console.log('Officers: ali.khan@uniserve.edu, sara.ahmed@uniserve.edu,');
+    console.log('          hassan.ali@uniserve.edu, fatima.noor@uniserve.edu,');
+    console.log('          ahmed.raza@uniserve.edu');
+    console.log('Students: muhammad.farooq@uniserve.edu (242751),');
+    console.log('          urwa.imran@uniserve.edu (242703),');
+    console.log('          ayesha.malik@uniserve.edu, bilal.hussain@uniserve.edu,');
+    console.log('          zainab.tariq@uniserve.edu');
 
     await dataSource.destroy();
   } catch (error) {

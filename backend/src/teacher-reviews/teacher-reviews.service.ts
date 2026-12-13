@@ -6,27 +6,46 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { TeacherReview } from '../database/entities/teacher-review.entity';
-import { UserRole } from '../common/enums';
+import { UserRole, ModerationStatus } from '../common/enums';
 import { CreateTeacherReviewDto, QueryTeacherReviewsDto } from './dto';
+import { AiService } from '../ai/ai.service';
 
 @Injectable()
 export class TeacherReviewsService {
   constructor(
     @InjectRepository(TeacherReview)
     private readonly reviewRepository: Repository<TeacherReview>,
+    private readonly aiService: AiService,
   ) {}
 
   async create(dto: CreateTeacherReviewDto, studentId: string) {
+    const reviewResult = await this.aiService.reviewContent(
+      `${dto.teacherName} ${dto.courseCode || ''}`,
+      dto.comment,
+    );
+
+    const moderationStatus =
+      reviewResult.decision === 'SPAM'
+        ? ModerationStatus.SPAM
+        : ModerationStatus.AI_APPROVED;
+
     const review = this.reviewRepository.create({
       ...dto,
       studentId,
       isAnonymous: dto.isAnonymous ?? true,
+      moderationStatus,
+      aiSpamScore: reviewResult.score,
+      aiReviewNote: reviewResult.note,
     });
     await this.reviewRepository.save(review);
-    return this.findOne(review.id);
+    return this.findOne(review.id, studentId, UserRole.STUDENT);
   }
 
-  async findAll(query: QueryTeacherReviewsDto) {
+  async findAll(
+    query: QueryTeacherReviewsDto,
+    userId?: string,
+    userRole?: UserRole,
+  ) {
     const {
       page = 1,
       limit = 10,
@@ -38,6 +57,19 @@ export class TeacherReviewsService {
     } = query;
 
     const qb = this.reviewRepository.createQueryBuilder('review');
+
+    if (userRole === UserRole.ADMIN) {
+      // admin sees all
+    } else if (userId) {
+      qb.andWhere(
+        '(review.moderationStatus = :approved OR review.studentId = :userId)',
+        { approved: ModerationStatus.APPROVED, userId },
+      );
+    } else {
+      qb.andWhere('review.moderationStatus = :approved', {
+        approved: ModerationStatus.APPROVED,
+      });
+    }
 
     if (teacherName) {
       qb.andWhere('LOWER(review.teacherName) LIKE LOWER(:teacherName)', {
@@ -86,6 +118,9 @@ export class TeacherReviewsService {
       .addSelect('review.department', 'department')
       .addSelect('AVG(review.rating)', 'averageRating')
       .addSelect('COUNT(review.id)', 'reviewCount')
+      .where('review.moderationStatus = :approved', {
+        approved: ModerationStatus.APPROVED,
+      })
       .groupBy('review.teacherName')
       .addGroupBy('review.department')
       .orderBy('"averageRating"', 'DESC')
@@ -99,11 +134,20 @@ export class TeacherReviewsService {
     }));
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, userId?: string, userRole?: UserRole) {
     const review = await this.reviewRepository.findOne({ where: { id } });
     if (!review) {
       throw new NotFoundException('Teacher review not found');
     }
+
+    if (
+      review.moderationStatus !== ModerationStatus.APPROVED &&
+      userRole !== UserRole.ADMIN &&
+      review.studentId !== userId
+    ) {
+      throw new ForbiddenException('Review is not publicly available yet');
+    }
+
     return this.sanitizeReview(review);
   }
 

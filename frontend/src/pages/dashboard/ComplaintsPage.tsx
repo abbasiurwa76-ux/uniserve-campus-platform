@@ -47,12 +47,21 @@ export function ComplaintsPage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    if (!form.title.trim() || form.title.trim().length < 5) {
+      dispatch(addToast({ type: 'error', message: 'Title must be at least 5 characters' }))
+      return
+    }
+    if (!form.description.trim() || form.description.trim().length < 10) {
+      dispatch(addToast({ type: 'error', message: 'Description must be at least 10 characters' }))
+      return
+    }
+
     setSubmitting(true)
     try {
       await complaintsApi.create({
-        title: form.title,
-        description: form.description,
-        location: form.location || undefined,
+        title: form.title.trim(),
+        description: form.description.trim(),
+        location: form.location.trim() || undefined,
         priority: form.priority,
       })
       dispatch(addToast({ type: 'success', message: 'Complaint submitted' }))
@@ -68,7 +77,7 @@ export function ComplaintsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-[var(--text-primary)]">Complaints</h1>
           <p className="text-[var(--text-secondary)]">Track and submit campus complaints</p>
@@ -76,47 +85,55 @@ export function ComplaintsPage() {
         <Button onClick={() => setShowForm((v) => !v)}>
           {showForm ? 'Cancel' : 'New complaint'}
         </Button>
-      </div>
+      </header>
 
       {showForm && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Submit complaint</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <Input
-                label="Title"
-                required
-                value={form.title}
-                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-              />
-              <Textarea
-                label="Description"
-                required
-                rows={4}
-                value={form.description}
-                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-              />
-              <Input
-                label="Location (optional)"
-                value={form.location}
-                onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
-              />
-              <Select
-                label="Priority"
-                options={priorityOptions}
-                value={form.priority}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, priority: e.target.value as Priority }))
-                }
-              />
-              <Button type="submit" loading={submitting}>
-                Submit
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
+        <section aria-label="Submit complaint">
+          <Card>
+            <CardHeader>
+              <CardTitle>Submit complaint</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+                <Input
+                  id="complaint-title"
+                  label="Title"
+                  required
+                  minLength={5}
+                  value={form.title}
+                  onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                />
+                <Textarea
+                  id="complaint-description"
+                  label="Description"
+                  required
+                  minLength={10}
+                  rows={4}
+                  value={form.description}
+                  onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                />
+                <Input
+                  id="complaint-location"
+                  label="Location (optional)"
+                  value={form.location}
+                  onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
+                />
+                <Select
+                  id="complaint-priority"
+                  label="Priority"
+                  options={priorityOptions}
+                  value={form.priority}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, priority: e.target.value as Priority }))
+                  }
+                />
+                <Button type="submit" loading={submitting}>
+                  Submit
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+        </section>
       )}
 
       {loading ? (
@@ -131,28 +148,30 @@ export function ComplaintsPage() {
           action={{ label: 'New complaint', onClick: () => setShowForm(true) }}
         />
       ) : (
-        <div className="space-y-3">
+        <section className="space-y-3" aria-label="Complaints list">
           {items.map((item) => (
-            <Card key={item.id} className="p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h3 className="font-semibold text-[var(--text-primary)]">{item.title}</h3>
-                  <p className="text-sm text-[var(--text-secondary)] mt-1 line-clamp-2">
-                    {item.description}
-                  </p>
-                  <p className="text-xs text-[var(--text-tertiary)] mt-2">
-                    {new Date(item.createdAt).toLocaleString()}
-                    {item.location ? ` · ${item.location}` : ''}
-                  </p>
+            <article key={item.id}>
+              <Card className="p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="font-semibold text-[var(--text-primary)]">{item.title}</h2>
+                    <p className="text-sm text-[var(--text-secondary)] mt-1 line-clamp-2">
+                      {item.description}
+                    </p>
+                    <p className="text-xs text-[var(--text-tertiary)] mt-2">
+                      {new Date(item.createdAt).toLocaleString()}
+                      {item.location ? ` · ${item.location}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <Badge className={STATUS_COLORS[item.status] || ''}>{item.status}</Badge>
+                    <Badge variant="warning">{item.priority}</Badge>
+                  </div>
                 </div>
-                <div className="flex gap-2">
-                  <Badge className={STATUS_COLORS[item.status] || ''}>{item.status}</Badge>
-                  <Badge variant="warning">{item.priority}</Badge>
-                </div>
-              </div>
-            </Card>
+              </Card>
+            </article>
           ))}
-        </div>
+        </section>
       )}
     </div>
   )

@@ -3,7 +3,14 @@
  * Matching backend entity structures
  */
 
-import { UserRole, ComplaintStatus, BookingStatus, Priority } from '@/utils/constants'
+import {
+  UserRole,
+  ComplaintStatus,
+  BookingStatus,
+  Priority,
+  ModerationStatus,
+  VenueType,
+} from '@/utils/constants'
 
 // ==================== User Types ====================
 
@@ -309,13 +316,34 @@ export interface PastPaper {
   courseName: string
   semester: string
   year: number
-  fileUrl: string
+  fileUrl?: string | null
   description?: string
   departmentId?: string
   uploadedById: string
   uploadedBy?: User
+  moderationStatus?: ModerationStatus
+  aiSpamScore?: number | null
+  aiReviewNote?: string | null
   createdAt: string
-  updatedAt: string
+  updatedAt?: string
+}
+
+export type ModerationContentType =
+  | 'past-paper'
+  | 'teacher-review'
+  | 'maintenance'
+  | 'event'
+
+export interface ModerationQueueItem {
+  type: ModerationContentType
+  id: string
+  title: string
+  summary: string
+  submittedBy: { id: string; name: string; email: string } | null
+  createdAt: string
+  moderationStatus: ModerationStatus
+  aiSpamScore: number | null
+  aiReviewNote: string | null
 }
 
 export interface CreatePastPaperData {
@@ -382,6 +410,8 @@ export interface CampusEvent {
   title: string
   description: string
   location: string
+  city?: string
+  venueType?: VenueType | string
   startTime: string
   endTime: string
   capacity: number
@@ -389,6 +419,7 @@ export interface CampusEvent {
   createdById: string
   createdBy?: User
   registrationCount?: number
+  moderationStatus?: ModerationStatus
   createdAt: string
   updatedAt: string
 }
@@ -397,6 +428,8 @@ export interface CreateEventData {
   title: string
   description: string
   location: string
+  city?: string
+  venueType?: VenueType | string
   startTime: string
   endTime: string
   capacity: number
@@ -406,6 +439,8 @@ export interface CreateEventData {
 export interface EventFilters extends PaginationParams {
   status?: string
   search?: string
+  city?: string
+  venueType?: string
 }
 
 export interface EventRegistration {
@@ -413,6 +448,7 @@ export interface EventRegistration {
   eventId: string
   userId: string
   status: string
+  barcode?: string | null
   event?: CampusEvent
   user?: User
   createdAt: string

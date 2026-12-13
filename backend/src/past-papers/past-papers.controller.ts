@@ -8,6 +8,8 @@ import {
   Query,
   UseGuards,
   ParseUUIDPipe,
+  Res,
+  StreamableFile,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -15,6 +17,7 @@ import {
   ApiResponse,
   ApiBearerAuth,
 } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { PastPapersService } from './past-papers.service';
 import { CreatePastPaperDto, QueryPastPapersDto } from './dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -31,29 +34,68 @@ export class PastPapersController {
   constructor(private readonly pastPapersService: PastPapersService) {}
 
   @Post()
-  @Roles(UserRole.FACULTY, UserRole.ADMIN)
-  @ApiOperation({ summary: 'Upload a past paper' })
+  @Roles(
+    UserRole.STUDENT,
+    UserRole.FACULTY,
+    UserRole.DEPARTMENT_OFFICER,
+    UserRole.ADMIN,
+  )
+  @ApiOperation({ summary: 'Upload a past paper (moderated for non-admin)' })
   @ApiResponse({ status: 201, description: 'Past paper created successfully' })
   async create(
     @Body() createPastPaperDto: CreatePastPaperDto,
     @CurrentUser('id') userId: string,
+    @CurrentUser('role') userRole: UserRole,
   ) {
-    return this.pastPapersService.create(createPastPaperDto, userId);
+    return this.pastPapersService.create(
+      createPastPaperDto,
+      userId,
+      userRole,
+    );
   }
 
   @Get()
-  @ApiOperation({ summary: 'List past papers with filters' })
+  @ApiOperation({ summary: 'List past papers with filters (APPROVED only publicly)' })
   @ApiResponse({ status: 200, description: 'Returns paginated past papers' })
-  async findAll(@Query() query: QueryPastPapersDto) {
-    return this.pastPapersService.findAll(query);
+  async findAll(
+    @Query() query: QueryPastPapersDto,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('role') userRole: UserRole,
+  ) {
+    return this.pastPapersService.findAll(query, userId, userRole);
+  }
+
+  @Get(':id/download')
+  @ApiOperation({ summary: 'Download past paper as generated PDF' })
+  @ApiResponse({ status: 200, description: 'PDF file stream' })
+  async download(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('role') userRole: UserRole,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { buffer, filename, fileUrl } =
+      await this.pastPapersService.downloadPdf(id, userId, userRole);
+
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'X-File-Url': fileUrl || '',
+    });
+
+    return new StreamableFile(buffer);
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Get past paper by ID' })
   @ApiResponse({ status: 200, description: 'Returns past paper details' })
   @ApiResponse({ status: 404, description: 'Past paper not found' })
-  async findOne(@Param('id', ParseUUIDPipe) id: string) {
-    return this.pastPapersService.findOne(id);
+  async findOne(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('role') userRole: UserRole,
+  ) {
+    return this.pastPapersService.findOne(id, userId, userRole);
   }
 
   @Delete(':id')

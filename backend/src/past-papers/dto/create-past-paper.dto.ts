@@ -3,6 +3,7 @@ import {
   IsInt,
   IsOptional,
   IsUUID,
+  IsUrl,
   MinLength,
   MaxLength,
   Min,
@@ -20,16 +21,19 @@ export class CreatePastPaperDto {
 
   @ApiProperty({ example: 'CS301' })
   @IsString()
+  @MinLength(2)
   @MaxLength(50)
   courseCode: string;
 
   @ApiProperty({ example: 'Data Structures' })
   @IsString()
+  @MinLength(2)
   @MaxLength(200)
   courseName: string;
 
   @ApiProperty({ example: 'Spring' })
   @IsString()
+  @MinLength(2)
   @MaxLength(50)
   semester: string;
 
@@ -40,10 +44,13 @@ export class CreatePastPaperDto {
   @Max(2100)
   year: number;
 
-  @ApiProperty({ example: 'https://storage.uniserve.edu/papers/cs301-mid.pdf' })
-  @IsString()
+  @ApiPropertyOptional({
+    example: 'https://storage.uniserve.edu/papers/cs301-mid.pdf',
+  })
+  @IsOptional()
+  @IsUrl({ require_protocol: true })
   @MaxLength(500)
-  fileUrl: string;
+  fileUrl?: string;
 
   @ApiPropertyOptional({ example: 'uuid-of-department' })
   @IsOptional()
@@ -53,5 +60,6 @@ export class CreatePastPaperDto {
   @ApiPropertyOptional({ example: 'Includes solutions for Q1-Q5' })
   @IsOptional()
   @IsString()
+  @MaxLength(5000)
   description?: string;
 }

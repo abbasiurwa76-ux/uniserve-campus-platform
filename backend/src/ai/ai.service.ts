@@ -336,6 +336,96 @@ export class AiService implements OnModuleInit {
   isModelLoaded(): boolean {
     return this.model !== null;
   }
+
+  /**
+   * Heuristic (+ optional model) spam review for user-submitted content.
+   * APPROVE → content looks legitimate (still needs admin final approve).
+   * SPAM → flagged as spam.
+   */
+  async reviewContent(
+    title: string,
+    body = '',
+  ): Promise<{
+    decision: 'APPROVE' | 'SPAM';
+    score: number;
+    note: string;
+  }> {
+    const text = `${title || ''} ${body || ''}`.trim();
+    const lower = text.toLowerCase();
+
+    const spamKeywords = [
+      'free money',
+      'click here',
+      'crypto',
+      'viagra',
+      'casino',
+      'lottery winner',
+      'make money fast',
+      'nigerian prince',
+      'bitcoin giveaway',
+      'double your',
+      'work from home $$$',
+    ];
+
+    let score = 0;
+    const hits: string[] = [];
+
+    for (const kw of spamKeywords) {
+      if (lower.includes(kw)) {
+        score += 0.25;
+        hits.push(kw);
+      }
+    }
+
+    // http / url spam patterns (multiple links or suspicious shorteners)
+    const urlMatches = text.match(/https?:\/\/\S+/gi) || [];
+    if (urlMatches.length >= 2) {
+      score += 0.3;
+      hits.push('multiple_urls');
+    } else if (
+      /bit\.ly|tinyurl|t\.co|goo\.gl|spam/i.test(text) &&
+      urlMatches.length >= 1
+    ) {
+      score += 0.2;
+      hits.push('suspicious_short_url');
+    }
+
+    // Excessive caps (ignore short strings)
+    const letters = text.replace(/[^a-zA-Z]/g, '');
+    if (letters.length >= 20) {
+      const caps = text.replace(/[^A-Z]/g, '').length;
+      const capsRatio = caps / letters.length;
+      if (capsRatio > 0.6) {
+        score += 0.25;
+        hits.push('excessive_caps');
+      }
+    }
+
+    // Repeated characters (e.g. "!!!!!!", "loooool")
+    if (/(.)\1{5,}/.test(text)) {
+      score += 0.2;
+      hits.push('repeated_chars');
+    }
+
+    score = Math.min(1, Number(score.toFixed(3)));
+
+    if (score >= 0.45) {
+      return {
+        decision: 'SPAM',
+        score,
+        note: `Flagged as spam (${hits.join(', ') || 'heuristic'})`,
+      };
+    }
+
+    return {
+      decision: 'APPROVE',
+      score,
+      note:
+        hits.length > 0
+          ? `Low-risk signals: ${hits.join(', ')}`
+          : 'No spam signals detected',
+    };
+  }
 }
 
 // Import ComplaintStatus after the class to avoid circular dependency issues

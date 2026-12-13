@@ -7,14 +7,18 @@
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, In } from 'typeorm';
+import { randomBytes } from 'crypto';
 import { CampusEvent } from '../database/entities/campus-event.entity';
 import { EventRegistration } from '../database/entities/event-registration.entity';
 import {
   EventStatus,
   EventRegistrationStatus,
   UserRole,
+  ModerationStatus,
+  VenueType,
 } from '../common/enums';
 import { CreateEventDto, UpdateEventDto, QueryEventsDto } from './dto';
+import { AiService } from '../ai/ai.service';
 
 @Injectable()
 export class EventsService {
@@ -24,9 +28,10 @@ export class EventsService {
     @InjectRepository(EventRegistration)
     private readonly registrationRepository: Repository<EventRegistration>,
     private readonly dataSource: DataSource,
+    private readonly aiService: AiService,
   ) {}
 
-  async create(dto: CreateEventDto, userId: string) {
+  async create(dto: CreateEventDto, userId: string, userRole: UserRole) {
     const start = new Date(dto.startTime);
     const end = new Date(dto.endTime);
 
@@ -34,22 +39,57 @@ export class EventsService {
       throw new BadRequestException('End time must be after start time');
     }
 
+    let moderationStatus = ModerationStatus.PENDING;
+    let aiSpamScore: number | null = null;
+    let aiReviewNote: string | null = null;
+    let reviewedById: string | null = null;
+    let reviewedAt: Date | null = null;
+
+    if (userRole === UserRole.ADMIN) {
+      moderationStatus = ModerationStatus.APPROVED;
+      reviewedById = userId;
+      reviewedAt = new Date();
+      aiReviewNote = 'Auto-approved (admin)';
+    } else {
+      const review = await this.aiService.reviewContent(
+        dto.title,
+        dto.description,
+      );
+      aiSpamScore = review.score;
+      aiReviewNote = review.note;
+      moderationStatus =
+        review.decision === 'SPAM'
+          ? ModerationStatus.SPAM
+          : ModerationStatus.AI_APPROVED;
+    }
+
     const event = this.eventRepository.create({
       title: dto.title,
       description: dto.description,
       location: dto.location,
+      city: dto.city ?? 'Islamabad',
+      venueType: dto.venueType ?? VenueType.UNIVERSITY,
       startTime: start,
       endTime: end,
       capacity: dto.capacity,
       status: dto.status ?? EventStatus.UPCOMING,
       createdById: userId,
+      moderationStatus,
+      aiSpamScore,
+      aiReviewNote,
+      reviewedById,
+      reviewedAt,
     });
 
     await this.eventRepository.save(event);
-    return this.findOne(event.id);
+    return this.findOne(event.id, userId, userRole);
   }
 
-  async findAll(query: QueryEventsDto) {
+  async findAll(
+    query: QueryEventsDto,
+    userId?: string,
+    userRole?: UserRole,
+  ) {
     const {
       page = 1,
       limit = 10,
@@ -63,13 +103,26 @@ export class EventsService {
       .createQueryBuilder('event')
       .leftJoinAndSelect('event.createdBy', 'createdBy');
 
+    if (userRole === UserRole.ADMIN) {
+      // all
+    } else if (userId) {
+      qb.andWhere(
+        '(event.moderationStatus = :approved OR event.createdById = :userId)',
+        { approved: ModerationStatus.APPROVED, userId },
+      );
+    } else {
+      qb.andWhere('event.moderationStatus = :approved', {
+        approved: ModerationStatus.APPROVED,
+      });
+    }
+
     if (status) {
       qb.andWhere('event.status = :status', { status });
     }
 
     if (search) {
       qb.andWhere(
-        '(event.title ILIKE :search OR event.description ILIKE :search OR event.location ILIKE :search)',
+        '(event.title ILIKE :search OR event.description ILIKE :search OR event.location ILIKE :search OR event.city ILIKE :search)',
         { search: `%${search}%` },
       );
     }
@@ -94,7 +147,7 @@ export class EventsService {
     };
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, userId?: string, userRole?: UserRole) {
     const event = await this.eventRepository.findOne({
       where: { id },
       relations: { createdBy: true },
@@ -102,6 +155,14 @@ export class EventsService {
 
     if (!event) {
       throw new NotFoundException('Event not found');
+    }
+
+    if (
+      event.moderationStatus !== ModerationStatus.APPROVED &&
+      userRole !== UserRole.ADMIN &&
+      event.createdById !== userId
+    ) {
+      throw new ForbiddenException('Event is not publicly available yet');
     }
 
     const registrationCount = await this.registrationRepository.count({
@@ -143,11 +204,13 @@ export class EventsService {
     if (dto.title !== undefined) event.title = dto.title;
     if (dto.description !== undefined) event.description = dto.description;
     if (dto.location !== undefined) event.location = dto.location;
+    if (dto.city !== undefined) event.city = dto.city;
+    if (dto.venueType !== undefined) event.venueType = dto.venueType;
     if (dto.capacity !== undefined) event.capacity = dto.capacity;
     if (dto.status !== undefined) event.status = dto.status;
 
     await this.eventRepository.save(event);
-    return this.findOne(event.id);
+    return this.findOne(event.id, userId, userRole);
   }
 
   async cancel(id: string, userId: string, userRole: UserRole) {
@@ -177,6 +240,12 @@ export class EventsService {
 
     if (!event) {
       throw new NotFoundException('Event not found');
+    }
+
+    if (event.moderationStatus !== ModerationStatus.APPROVED) {
+      throw new BadRequestException(
+        'Cannot register for an event that is not approved',
+      );
     }
 
     if (
@@ -220,12 +289,16 @@ export class EventsService {
 
       if (existing) {
         existing.status = status;
+        if (!existing.barcode) {
+          existing.barcode = this.generateBarcode();
+        }
         registration = await queryRunner.manager.save(existing);
       } else {
         registration = queryRunner.manager.create(EventRegistration, {
           eventId,
           userId,
           status,
+          barcode: this.generateBarcode(),
         });
         registration = await queryRunner.manager.save(registration);
       }
@@ -258,7 +331,6 @@ export class EventsService {
     registration.status = EventRegistrationStatus.CANCELLED;
     await this.registrationRepository.save(registration);
 
-    // Promote earliest waitlisted user if a registered seat opened
     if (wasRegistered) {
       const nextWaitlisted = await this.registrationRepository.findOne({
         where: {
@@ -270,6 +342,9 @@ export class EventsService {
 
       if (nextWaitlisted) {
         nextWaitlisted.status = EventRegistrationStatus.REGISTERED;
+        if (!nextWaitlisted.barcode) {
+          nextWaitlisted.barcode = this.generateBarcode();
+        }
         await this.registrationRepository.save(nextWaitlisted);
       }
     }
@@ -290,10 +365,7 @@ export class EventsService {
       throw new NotFoundException('Event not found');
     }
 
-    if (
-      event.createdById !== userId &&
-      userRole !== UserRole.ADMIN
-    ) {
+    if (event.createdById !== userId && userRole !== UserRole.ADMIN) {
       throw new ForbiddenException(
         'Only the organizer or an admin can view registrations',
       );
@@ -306,6 +378,63 @@ export class EventsService {
     });
   }
 
+  async getTicket(
+    eventId: string,
+    regId: string,
+    userId: string,
+    userRole: UserRole,
+  ) {
+    const registration = await this.registrationRepository.findOne({
+      where: { id: regId, eventId },
+      relations: { user: true, event: true },
+    });
+
+    if (!registration) {
+      throw new NotFoundException('Registration not found');
+    }
+
+    if (
+      registration.userId !== userId &&
+      userRole !== UserRole.ADMIN
+    ) {
+      throw new ForbiddenException(
+        'Only the registration owner or an admin can view the ticket',
+      );
+    }
+
+    if (!registration.barcode) {
+      registration.barcode = this.generateBarcode();
+      await this.registrationRepository.save(registration);
+    }
+
+    return {
+      id: registration.id,
+      eventId: registration.eventId,
+      userId: registration.userId,
+      status: registration.status,
+      barcode: registration.barcode,
+      createdAt: registration.createdAt,
+      event: registration.event
+        ? {
+            id: registration.event.id,
+            title: registration.event.title,
+            location: registration.event.location,
+            city: registration.event.city,
+            venueType: registration.event.venueType,
+            startTime: registration.event.startTime,
+            endTime: registration.event.endTime,
+          }
+        : undefined,
+      user: registration.user
+        ? {
+            id: registration.user.id,
+            name: registration.user.name,
+            email: registration.user.email,
+          }
+        : undefined,
+    };
+  }
+
   async getMyRegistrations(userId: string) {
     return this.registrationRepository.find({
       where: { userId },
@@ -314,15 +443,17 @@ export class EventsService {
     });
   }
 
+  private generateBarcode(): string {
+    const short = randomBytes(4).toString('hex').toUpperCase();
+    return `US-EVT-${short}`;
+  }
+
   private assertCanManage(
     event: CampusEvent,
     userId: string,
     userRole: UserRole,
   ) {
-    if (
-      event.createdById !== userId &&
-      userRole !== UserRole.ADMIN
-    ) {
+    if (event.createdById !== userId && userRole !== UserRole.ADMIN) {
       throw new ForbiddenException(
         'Only the organizer or an admin can manage this event',
       );

@@ -47,6 +47,9 @@ export class EventRegistration {
   })
   status: EventRegistrationStatus;
 
+  @Column({ type: 'varchar', length: 64, nullable: true, unique: true })
+  barcode: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

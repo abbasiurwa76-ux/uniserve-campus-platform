@@ -8,13 +8,19 @@ import { Repository } from 'typeorm';
 import { MaintenanceRequest } from '../database/entities/maintenance-request.entity';
 import { Facility } from '../database/entities/facility.entity';
 import { User } from '../database/entities/user.entity';
-import { MaintenanceStatus, Priority, UserRole } from '../common/enums';
+import {
+  MaintenanceStatus,
+  Priority,
+  UserRole,
+  ModerationStatus,
+} from '../common/enums';
 import {
   CreateMaintenanceDto,
   AssignMaintenanceDto,
   UpdateMaintenanceStatusDto,
   QueryMaintenanceDto,
 } from './dto';
+import { AiService } from '../ai/ai.service';
 
 @Injectable()
 export class MaintenanceService {
@@ -25,15 +31,44 @@ export class MaintenanceService {
     private readonly facilityRepository: Repository<Facility>,
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
+    private readonly aiService: AiService,
   ) {}
 
-  async create(dto: CreateMaintenanceDto, requesterId: string) {
+  async create(
+    dto: CreateMaintenanceDto,
+    requesterId: string,
+    userRole: UserRole,
+  ) {
     const facility = await this.facilityRepository.findOne({
       where: { id: dto.facilityId },
     });
 
     if (!facility) {
       throw new NotFoundException('Facility not found');
+    }
+
+    let moderationStatus = ModerationStatus.PENDING;
+    let aiSpamScore: number | null = null;
+    let aiReviewNote: string | null = null;
+    let reviewedById: string | null = null;
+    let reviewedAt: Date | null = null;
+
+    if (userRole === UserRole.ADMIN) {
+      moderationStatus = ModerationStatus.APPROVED;
+      reviewedById = requesterId;
+      reviewedAt = new Date();
+      aiReviewNote = 'Auto-approved (admin)';
+    } else {
+      const review = await this.aiService.reviewContent(
+        dto.title,
+        dto.description,
+      );
+      aiSpamScore = review.score;
+      aiReviewNote = review.note;
+      moderationStatus =
+        review.decision === 'SPAM'
+          ? ModerationStatus.SPAM
+          : ModerationStatus.AI_APPROVED;
     }
 
     const request = this.maintenanceRepository.create({
@@ -43,6 +78,11 @@ export class MaintenanceService {
       priority: dto.priority ?? Priority.MEDIUM,
       status: MaintenanceStatus.REPORTED,
       requesterId,
+      moderationStatus,
+      aiSpamScore,
+      aiReviewNote,
+      reviewedById,
+      reviewedAt,
     });
 
     await this.maintenanceRepository.save(request);
@@ -67,12 +107,20 @@ export class MaintenanceService {
       .leftJoinAndSelect('request.requester', 'requester')
       .leftJoinAndSelect('request.assignedTo', 'assignedTo');
 
-    // Students/faculty see their own; officers/admins see all
-    if (
-      userRole !== UserRole.ADMIN &&
-      userRole !== UserRole.DEPARTMENT_OFFICER
-    ) {
-      qb.andWhere('request.requesterId = :userId', { userId });
+    if (userRole === UserRole.ADMIN) {
+      // admin sees all statuses including moderation
+    } else if (userRole === UserRole.DEPARTMENT_OFFICER) {
+      // officers work approved requests (+ their own submissions)
+      qb.andWhere(
+        '(request.moderationStatus = :approved OR request.requesterId = :userId)',
+        { approved: ModerationStatus.APPROVED, userId },
+      );
+    } else {
+      // students/faculty: own requests (any moderation) OR public APPROVED
+      qb.andWhere(
+        '(request.requesterId = :userId OR request.moderationStatus = :approved)',
+        { userId, approved: ModerationStatus.APPROVED },
+      );
     }
 
     if (status) {
@@ -126,6 +174,12 @@ export class MaintenanceService {
 
   async assign(id: string, dto: AssignMaintenanceDto) {
     const request = await this.findOne(id);
+
+    if (request.moderationStatus !== ModerationStatus.APPROVED) {
+      throw new BadRequestException(
+        'Only approved maintenance requests can be assigned',
+      );
+    }
 
     const assignee = await this.userRepository.findOne({
       where: { id: dto.assignedToId },

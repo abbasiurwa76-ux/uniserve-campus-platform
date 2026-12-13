@@ -16,9 +16,13 @@ export class CreateMaintenanceDto {
   @MaxLength(200)
   title: string;
 
-  @ApiProperty({ example: 'Projector does not power on. Needs replacement or repair.' })
+  @ApiProperty({
+    example:
+      'Projector does not power on. Needs replacement or repair.',
+  })
   @IsString()
   @MinLength(10)
+  @MaxLength(5000)
   description: string;
 
   @ApiProperty({ example: 'uuid-of-facility' })

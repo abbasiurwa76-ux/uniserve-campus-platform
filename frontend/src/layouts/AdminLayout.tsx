@@ -18,6 +18,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Shield,
+  ShieldCheck,
+  Ban,
 } from 'lucide-react'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { logout } from '@/store/authSlice'
@@ -34,6 +36,8 @@ interface AdminLayoutProps {
 
 const adminNavItems = [
   { icon: LayoutDashboard, label: 'Overview', path: '/admin' },
+  { icon: ShieldCheck, label: 'Content Review', path: '/admin/review' },
+  { icon: Ban, label: 'Spam', path: '/admin/spam' },
   { icon: Users, label: 'Users', path: '/admin/users' },
   { icon: Building2, label: 'Departments', path: '/admin/departments' },
   { icon: FileText, label: 'Facilities', path: '/admin/facilities' },
@@ -123,7 +127,10 @@ export function AdminLayout({ children }: AdminLayoutProps) {
           {/* Navigation */}
           <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
             {adminNavItems.map((item) => {
-              const isActive = location.pathname === item.path
+              const isActive =
+                item.path === '/admin'
+                  ? location.pathname === '/admin'
+                  : location.pathname.startsWith(item.path)
               return (
                 <Link
                   key={item.path}
@@ -234,7 +241,10 @@ export function AdminLayout({ children }: AdminLayoutProps) {
           >
             <nav className="p-4 space-y-1">
               {adminNavItems.map((item) => {
-                const isActive = location.pathname === item.path
+                const isActive =
+                  item.path === '/admin'
+                    ? location.pathname === '/admin'
+                    : location.pathname.startsWith(item.path)
                 return (
                   <Link
                     key={item.path}

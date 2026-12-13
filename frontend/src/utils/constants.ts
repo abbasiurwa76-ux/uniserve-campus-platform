@@ -43,6 +43,20 @@ export enum Priority {
   URGENT = 'URGENT',
 }
 
+// Content moderation
+export enum ModerationStatus {
+  PENDING = 'PENDING',
+  AI_APPROVED = 'AI_APPROVED',
+  SPAM = 'SPAM',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+}
+
+export enum VenueType {
+  UNIVERSITY = 'UNIVERSITY',
+  CITY = 'CITY',
+}
+
 // Status color mapping for badges
 export const STATUS_COLORS: Record<string, string> = {
   SUBMITTED: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
@@ -55,6 +69,8 @@ export const STATUS_COLORS: Record<string, string> = {
   PENDING: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400',
   APPROVED: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
   CANCELLED: 'bg-gray-100 text-gray-700 dark:bg-gray-900/30 dark:text-gray-400',
+  AI_APPROVED: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400',
+  SPAM: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
 }
 
 // Priority color mapping
@@ -144,6 +160,7 @@ export const API_ENDPOINTS = {
   PAST_PAPERS: {
     BASE: '/api/past-papers',
     BY_ID: (id: string) => `/api/past-papers/${id}`,
+    DOWNLOAD: (id: string) => `/api/past-papers/${id}/download`,
   },
   TEACHER_REVIEWS: {
     BASE: '/api/teacher-reviews',
@@ -167,6 +184,12 @@ export const API_ENDPOINTS = {
   ANNOUNCEMENTS: {
     BASE: '/api/announcements',
     BY_ID: (id: string) => `/api/announcements/${id}`,
+  },
+  MODERATION: {
+    QUEUE: '/api/moderation/queue',
+    SPAM: '/api/moderation/spam',
+    APPROVE: (type: string, id: string) => `/api/moderation/${type}/${id}/approve`,
+    REJECT: (type: string, id: string) => `/api/moderation/${type}/${id}/reject`,
   },
   NOTIFICATIONS: {
     BASE: '/api/notifications',
