@@ -8,16 +8,18 @@
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, In } from 'typeorm';
 import { randomBytes } from 'crypto';
+import PDFDocument from 'pdfkit';
 import { CampusEvent } from '../database/entities/campus-event.entity';
 import { EventRegistration } from '../database/entities/event-registration.entity';
 import {
   EventStatus,
   EventRegistrationStatus,
+  PaymentStatus,
   UserRole,
   ModerationStatus,
   VenueType,
 } from '../common/enums';
-import { CreateEventDto, UpdateEventDto, QueryEventsDto } from './dto';
+import { CreateEventDto, UpdateEventDto, QueryEventsDto, PayEventDto } from './dto';
 import { AiService } from '../ai/ai.service';
 
 @Injectable()
@@ -63,6 +65,18 @@ export class EventsService {
           : ModerationStatus.AI_APPROVED;
     }
 
+    const isPaid =
+      userRole === UserRole.ADMIN
+        ? Boolean(dto.isPaid) || Number(dto.feeAmount ?? 0) > 0
+        : false;
+    const feeAmount =
+      userRole === UserRole.ADMIN ? Number(dto.feeAmount ?? 0) : 0;
+    const raastMerchantId =
+      userRole === UserRole.ADMIN
+        ? dto.raastMerchantId?.trim() ||
+          (isPaid ? 'UNISERVE-RAAST-001' : null)
+        : null;
+
     const event = this.eventRepository.create({
       title: dto.title,
       description: dto.description,
@@ -72,6 +86,9 @@ export class EventsService {
       startTime: start,
       endTime: end,
       capacity: dto.capacity,
+      isPaid: isPaid && feeAmount > 0,
+      feeAmount: isPaid ? feeAmount : 0,
+      raastMerchantId: isPaid && feeAmount > 0 ? raastMerchantId : null,
       status: dto.status ?? EventStatus.UPCOMING,
       createdById: userId,
       moderationStatus,
@@ -209,6 +226,27 @@ export class EventsService {
     if (dto.capacity !== undefined) event.capacity = dto.capacity;
     if (dto.status !== undefined) event.status = dto.status;
 
+    if (userRole === UserRole.ADMIN) {
+      if (dto.feeAmount !== undefined) {
+        event.feeAmount = Number(dto.feeAmount);
+      }
+      if (dto.isPaid !== undefined) {
+        event.isPaid = dto.isPaid;
+      } else if (dto.feeAmount !== undefined) {
+        event.isPaid = Number(dto.feeAmount) > 0;
+      }
+      if (dto.raastMerchantId !== undefined) {
+        event.raastMerchantId = dto.raastMerchantId;
+      }
+      if (!event.isPaid || Number(event.feeAmount) <= 0) {
+        event.isPaid = false;
+        event.feeAmount = 0;
+        event.raastMerchantId = null;
+      } else if (!event.raastMerchantId) {
+        event.raastMerchantId = 'UNISERVE-RAAST-001';
+      }
+    }
+
     await this.eventRepository.save(event);
     return this.findOne(event.id, userId, userRole);
   }
@@ -280,17 +318,34 @@ export class EventsService {
         },
       });
 
-      const status =
-        activeCount >= event.capacity
-          ? EventRegistrationStatus.WAITLISTED
-          : EventRegistrationStatus.REGISTERED;
+      const paidEvent = this.isPaidEvent(event);
+      let status: EventRegistrationStatus;
+      let paymentStatus: PaymentStatus;
 
+      if (activeCount >= event.capacity) {
+        status = EventRegistrationStatus.WAITLISTED;
+        paymentStatus = PaymentStatus.NOT_REQUIRED;
+      } else if (paidEvent) {
+        status = EventRegistrationStatus.PAYMENT_PENDING;
+        paymentStatus = PaymentStatus.PENDING;
+      } else {
+        status = EventRegistrationStatus.REGISTERED;
+        paymentStatus = PaymentStatus.NOT_REQUIRED;
+      }
+
+      const barcode = this.generateBarcode();
       let registration: EventRegistration;
 
       if (existing) {
         existing.status = status;
+        existing.paymentStatus = paymentStatus;
+        existing.raastReference = null;
+        existing.paidAt = null;
+        existing.amountPaid = null;
+        existing.approvedById = null;
+        existing.approvedAt = null;
         if (!existing.barcode) {
-          existing.barcode = this.generateBarcode();
+          existing.barcode = barcode;
         }
         registration = await queryRunner.manager.save(existing);
       } else {
@@ -298,7 +353,8 @@ export class EventsService {
           eventId,
           userId,
           status,
-          barcode: this.generateBarcode(),
+          paymentStatus,
+          barcode,
         });
         registration = await queryRunner.manager.save(registration);
       }
@@ -313,9 +369,179 @@ export class EventsService {
     }
   }
 
+  async submitPayment(
+    eventId: string,
+    userId: string,
+    dto: PayEventDto,
+  ) {
+    const registration = await this.registrationRepository.findOne({
+      where: { eventId, userId },
+      relations: { event: true },
+    });
+
+    if (!registration) {
+      throw new NotFoundException('Registration not found');
+    }
+
+    return this.applyRaastPayment(registration, dto.raastReference.trim());
+  }
+
+  async simulateRaast(
+    regId: string,
+    userId: string,
+    userRole: UserRole,
+  ) {
+    const registration = await this.registrationRepository.findOne({
+      where: { id: regId },
+      relations: { event: true },
+    });
+
+    if (!registration) {
+      throw new NotFoundException('Registration not found');
+    }
+
+    if (
+      registration.userId !== userId &&
+      userRole !== UserRole.ADMIN
+    ) {
+      throw new ForbiddenException(
+        'Only the registration owner or an admin can simulate Raast payment',
+      );
+    }
+
+    const raastReference = `RAAST-${Date.now()}`;
+    return this.applyRaastPayment(registration, raastReference);
+  }
+
+  async approvePayment(
+    regId: string,
+    adminId: string,
+  ) {
+    const registration = await this.registrationRepository.findOne({
+      where: { id: regId },
+      relations: { event: true, user: true },
+    });
+
+    if (!registration) {
+      throw new NotFoundException('Registration not found');
+    }
+
+    if (registration.status !== EventRegistrationStatus.AWAITING_APPROVAL) {
+      throw new BadRequestException(
+        'Only registrations awaiting approval can be approved',
+      );
+    }
+
+    if (registration.paymentStatus !== PaymentStatus.PAID) {
+      throw new BadRequestException('Payment has not been marked as paid');
+    }
+
+    const registeredCount = await this.registrationRepository.count({
+      where: {
+        eventId: registration.eventId,
+        status: EventRegistrationStatus.REGISTERED,
+      },
+    });
+
+    if (
+      registration.event &&
+      registeredCount >= registration.event.capacity
+    ) {
+      throw new BadRequestException(
+        'Event is at capacity; cannot approve this payment',
+      );
+    }
+
+    registration.status = EventRegistrationStatus.REGISTERED;
+    registration.approvedById = adminId;
+    registration.approvedAt = new Date();
+    if (!registration.barcode) {
+      registration.barcode = this.generateBarcode();
+    }
+
+    return this.registrationRepository.save(registration);
+  }
+
+  async rejectPayment(regId: string) {
+    const registration = await this.registrationRepository.findOne({
+      where: { id: regId },
+      relations: { event: true, user: true },
+    });
+
+    if (!registration) {
+      throw new NotFoundException('Registration not found');
+    }
+
+    if (
+      registration.status !== EventRegistrationStatus.AWAITING_APPROVAL &&
+      registration.status !== EventRegistrationStatus.PAYMENT_PENDING
+    ) {
+      throw new BadRequestException(
+        'Only payment-pending or awaiting-approval registrations can be rejected',
+      );
+    }
+
+    registration.status = EventRegistrationStatus.CANCELLED;
+    registration.paymentStatus = PaymentStatus.FAILED;
+    return this.registrationRepository.save(registration);
+  }
+
+  async getPendingPayments() {
+    return this.registrationRepository.find({
+      where: { status: EventRegistrationStatus.AWAITING_APPROVAL },
+      relations: { user: true, event: true },
+      order: { paidAt: 'ASC', createdAt: 'ASC' },
+    });
+  }
+
+  async getSlipPdf(
+    regId: string,
+    userId: string,
+    userRole: UserRole,
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const registration = await this.registrationRepository.findOne({
+      where: { id: regId },
+      relations: { user: true, event: true },
+    });
+
+    if (!registration) {
+      throw new NotFoundException('Registration not found');
+    }
+
+    if (
+      registration.userId !== userId &&
+      userRole !== UserRole.ADMIN
+    ) {
+      throw new ForbiddenException(
+        'Only the registration owner or an admin can download the slip',
+      );
+    }
+
+    if (registration.status !== EventRegistrationStatus.REGISTERED) {
+      throw new BadRequestException(
+        'Slip is only available for confirmed (REGISTERED) registrations',
+      );
+    }
+
+    if (!registration.barcode) {
+      registration.barcode = this.generateBarcode();
+      await this.registrationRepository.save(registration);
+    }
+
+    const buffer = await this.generateSlipPdf(registration);
+    const safeTitle = (registration.event?.title || 'event')
+      .replace(/[^a-z0-9]+/gi, '-')
+      .slice(0, 40);
+    return {
+      buffer,
+      filename: `uniserve-slip-${safeTitle}-${registration.id.slice(0, 8)}.pdf`,
+    };
+  }
+
   async cancelRegistration(eventId: string, userId: string) {
     const registration = await this.registrationRepository.findOne({
       where: { eventId, userId },
+      relations: { event: true },
     });
 
     if (!registration) {
@@ -341,7 +567,23 @@ export class EventsService {
       });
 
       if (nextWaitlisted) {
-        nextWaitlisted.status = EventRegistrationStatus.REGISTERED;
+        const event =
+          registration.event ||
+          (await this.eventRepository.findOne({ where: { id: eventId } }));
+
+        if (event && this.isPaidEvent(event)) {
+          nextWaitlisted.status = EventRegistrationStatus.PAYMENT_PENDING;
+          nextWaitlisted.paymentStatus = PaymentStatus.PENDING;
+          nextWaitlisted.raastReference = null;
+          nextWaitlisted.paidAt = null;
+          nextWaitlisted.amountPaid = null;
+          nextWaitlisted.approvedById = null;
+          nextWaitlisted.approvedAt = null;
+        } else {
+          nextWaitlisted.status = EventRegistrationStatus.REGISTERED;
+          nextWaitlisted.paymentStatus = PaymentStatus.NOT_REQUIRED;
+        }
+
         if (!nextWaitlisted.barcode) {
           nextWaitlisted.barcode = this.generateBarcode();
         }
@@ -412,6 +654,10 @@ export class EventsService {
       eventId: registration.eventId,
       userId: registration.userId,
       status: registration.status,
+      paymentStatus: registration.paymentStatus,
+      raastReference: registration.raastReference,
+      amountPaid: registration.amountPaid,
+      paidAt: registration.paidAt,
       barcode: registration.barcode,
       createdAt: registration.createdAt,
       event: registration.event
@@ -423,6 +669,9 @@ export class EventsService {
             venueType: registration.event.venueType,
             startTime: registration.event.startTime,
             endTime: registration.event.endTime,
+            isPaid: registration.event.isPaid,
+            feeAmount: registration.event.feeAmount,
+            raastMerchantId: registration.event.raastMerchantId,
           }
         : undefined,
       user: registration.user
@@ -430,6 +679,7 @@ export class EventsService {
             id: registration.user.id,
             name: registration.user.name,
             email: registration.user.email,
+            registrationId: registration.user.registrationId,
           }
         : undefined,
     };
@@ -443,9 +693,167 @@ export class EventsService {
     });
   }
 
+  private async applyRaastPayment(
+    registration: EventRegistration,
+    raastReference: string,
+  ) {
+    if (registration.status === EventRegistrationStatus.CANCELLED) {
+      throw new BadRequestException('Registration is cancelled');
+    }
+
+    if (registration.status === EventRegistrationStatus.REGISTERED) {
+      throw new BadRequestException('Registration is already confirmed');
+    }
+
+    if (registration.status === EventRegistrationStatus.AWAITING_APPROVAL) {
+      throw new ConflictException('Payment already submitted and awaiting approval');
+    }
+
+    if (registration.status === EventRegistrationStatus.WAITLISTED) {
+      throw new BadRequestException(
+        'You are on the waitlist; payment is not required yet',
+      );
+    }
+
+    if (registration.status !== EventRegistrationStatus.PAYMENT_PENDING) {
+      throw new BadRequestException(
+        'Registration is not awaiting payment',
+      );
+    }
+
+    const event = registration.event;
+    if (!event || !this.isPaidEvent(event)) {
+      throw new BadRequestException('This event does not require payment');
+    }
+
+    registration.raastReference = raastReference;
+    registration.paymentStatus = PaymentStatus.PAID;
+    registration.paidAt = new Date();
+    registration.amountPaid = Number(event.feeAmount);
+    registration.status = EventRegistrationStatus.AWAITING_APPROVAL;
+
+    return this.registrationRepository.save(registration);
+  }
+
+  private isPaidEvent(event: CampusEvent): boolean {
+    return Boolean(event.isPaid) && Number(event.feeAmount) > 0;
+  }
+
   private generateBarcode(): string {
     const short = randomBytes(4).toString('hex').toUpperCase();
     return `US-EVT-${short}`;
+  }
+
+  private generateSlipPdf(registration: EventRegistration): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+      const doc = new PDFDocument({ margin: 50, size: 'A4' });
+      const chunks: Buffer[] = [];
+
+      doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+
+      const event = registration.event;
+      const user = registration.user;
+      const feeLabel = this.isPaidEvent(event)
+        ? `PKR ${Number(event.feeAmount).toFixed(2)}`
+        : 'Free';
+      const issuedAt = new Date().toLocaleString('en-PK', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      });
+
+      doc
+        .fontSize(11)
+        .fillColor('#1a365d')
+        .text('AIR UNIVERSITY · UniServe Campus Platform', { align: 'center' });
+      doc.moveDown(0.3);
+      doc
+        .fontSize(18)
+        .fillColor('#000000')
+        .text('UniServe Event Registration Slip', { align: 'center' });
+      doc.moveDown(0.2);
+      doc
+        .strokeColor('#1a365d')
+        .lineWidth(1.5)
+        .moveTo(50, doc.y)
+        .lineTo(545, doc.y)
+        .stroke();
+      doc.moveDown(1.2);
+
+      doc.fontSize(12).fillColor('#111');
+      doc.text('Student Details', { underline: true });
+      doc.moveDown(0.4);
+      doc.fontSize(11);
+      doc.text(`Name: ${user?.name ?? '—'}`);
+      doc.text(`Registration / Roll ID: ${user?.registrationId ?? '—'}`);
+      doc.text(`Email: ${user?.email ?? '—'}`);
+      doc.moveDown(1);
+
+      doc.fontSize(12).text('Event Details', { underline: true });
+      doc.moveDown(0.4);
+      doc.fontSize(11);
+      doc.text(`Title: ${event?.title ?? '—'}`);
+      doc.text(`Location: ${event?.location ?? '—'}`);
+      doc.text(`City: ${event?.city ?? '—'}`);
+      doc.text(`Venue Type: ${event?.venueType ?? '—'}`);
+      doc.text(
+        `Start: ${event?.startTime ? new Date(event.startTime).toLocaleString('en-PK') : '—'}`,
+      );
+      doc.text(
+        `End: ${event?.endTime ? new Date(event.endTime).toLocaleString('en-PK') : '—'}`,
+      );
+      doc.moveDown(1);
+
+      doc.fontSize(12).text('Registration & Payment', { underline: true });
+      doc.moveDown(0.4);
+      doc.fontSize(11);
+      doc.text(`Registration ID: ${registration.id}`);
+      doc.text(`Fee: ${feeLabel}`);
+      doc.text(`Payment Status: ${registration.paymentStatus}`);
+      if (registration.raastReference) {
+        doc.text(`Raast Reference: ${registration.raastReference}`);
+      }
+      if (registration.amountPaid != null) {
+        doc.text(
+          `Amount Paid: PKR ${Number(registration.amountPaid).toFixed(2)}`,
+        );
+      }
+      doc.text(`Barcode: ${registration.barcode ?? '—'}`);
+      doc.text(`Issued: ${issuedAt}`);
+      doc.moveDown(2);
+
+      // Simple barcode-style block
+      if (registration.barcode) {
+        doc.fontSize(10).fillColor('#333').text('Entry Barcode', {
+          align: 'center',
+        });
+        doc.moveDown(0.3);
+        doc
+          .font('Courier-Bold')
+          .fontSize(16)
+          .fillColor('#000')
+          .text(registration.barcode, { align: 'center' });
+        doc.font('Helvetica');
+      }
+
+      doc.moveDown(3);
+      doc
+        .fontSize(9)
+        .fillColor('#888888')
+        .text('Official UniServe Slip', {
+          align: 'center',
+        });
+      doc
+        .fontSize(8)
+        .fillColor('#aaaaaa')
+        .text(
+          'This document confirms registration. Present barcode at the venue entrance.',
+          { align: 'center' },
+        );
+
+      doc.end();
+    });
   }
 
   private assertCanManage(

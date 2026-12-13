@@ -71,6 +71,13 @@ export const STATUS_COLORS: Record<string, string> = {
   CANCELLED: 'bg-gray-100 text-gray-700 dark:bg-gray-900/30 dark:text-gray-400',
   AI_APPROVED: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400',
   SPAM: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
+  REGISTERED: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
+  WAITLISTED: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
+  PAYMENT_PENDING: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
+  AWAITING_APPROVAL: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400',
+  NOT_REQUIRED: 'bg-gray-100 text-gray-700 dark:bg-gray-900/30 dark:text-gray-400',
+  PAID: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
+  FAILED: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
 }
 
 // Priority color mapping
@@ -171,9 +178,18 @@ export const API_ENDPOINTS = {
     BASE: '/api/events',
     BY_ID: (id: string) => `/api/events/${id}`,
     MY_REGISTRATIONS: '/api/events/my-registrations',
+    PENDING_PAYMENTS: '/api/events/registrations/pending-payments',
     REGISTER: (id: string) => `/api/events/${id}/register`,
     CANCEL: (id: string) => `/api/events/${id}/cancel`,
     REGISTRATIONS: (id: string) => `/api/events/${id}/registrations`,
+    PAY: (id: string) => `/api/events/${id}/pay`,
+    SIMULATE_PAY: (regId: string) =>
+      `/api/events/registrations/${regId}/simulate-raast`,
+    SLIP: (regId: string) => `/api/events/registrations/${regId}/slip`,
+    APPROVE_PAYMENT: (regId: string) =>
+      `/api/events/registrations/${regId}/approve-payment`,
+    REJECT_PAYMENT: (regId: string) =>
+      `/api/events/registrations/${regId}/reject-payment`,
   },
   MAINTENANCE: {
     BASE: '/api/maintenance',

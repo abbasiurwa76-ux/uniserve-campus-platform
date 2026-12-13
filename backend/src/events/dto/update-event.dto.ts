@@ -4,6 +4,8 @@ import {
   IsDateString,
   IsOptional,
   IsEnum,
+  IsBoolean,
+  IsNumber,
   MinLength,
   MaxLength,
   Min,
@@ -69,4 +71,25 @@ export class UpdateEventDto {
   @IsOptional()
   @IsEnum(EventStatus)
   status?: EventStatus;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  @Type(() => Boolean)
+  isPaid?: boolean;
+
+  @ApiPropertyOptional({ example: 500 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(1000000)
+  feeAmount?: number;
+
+  @ApiPropertyOptional({ example: 'UNISERVE-RAAST-001' })
+  @IsOptional()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(100)
+  raastMerchantId?: string | null;
 }

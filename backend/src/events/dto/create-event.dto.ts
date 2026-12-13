@@ -4,6 +4,8 @@ import {
   IsDateString,
   IsOptional,
   IsEnum,
+  IsBoolean,
+  IsNumber,
   MinLength,
   MaxLength,
   Min,
@@ -66,4 +68,36 @@ export class CreateEventDto {
   @IsOptional()
   @IsEnum(EventStatus)
   status?: EventStatus;
+
+  @ApiPropertyOptional({
+    example: false,
+    description: 'Whether the event requires payment (admin typically sets this)',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  @Type(() => Boolean)
+  isPaid?: boolean;
+
+  @ApiPropertyOptional({
+    example: 500,
+    description: 'Event fee in PKR (0 for free)',
+    default: 0,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(1000000)
+  feeAmount?: number;
+
+  @ApiPropertyOptional({
+    example: 'UNISERVE-RAAST-001',
+    description: 'Raast merchant ID for paid events',
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(100)
+  raastMerchantId?: string;
 }

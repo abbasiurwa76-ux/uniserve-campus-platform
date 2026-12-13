@@ -11,6 +11,9 @@ import { AdminLayout } from './layouts/AdminLayout'
 import { AdminDashboard } from './pages/admin/AdminDashboard'
 import { ContentReviewPage } from './pages/admin/ContentReviewPage'
 import { SpamPage } from './pages/admin/SpamPage'
+import { EventPaymentsPage } from './pages/admin/EventPaymentsPage'
+import { AdminBookingsPage } from './pages/admin/AdminBookingsPage'
+import { AdminFacilitiesPage } from './pages/admin/AdminFacilitiesPage'
 import { OverviewPage } from './pages/dashboard/OverviewPage'
 import { ComplaintsPage } from './pages/dashboard/ComplaintsPage'
 import { BookingsPage } from './pages/dashboard/BookingsPage'
@@ -70,6 +73,9 @@ function App() {
             <Route index element={<AdminDashboard />} />
             <Route path="review" element={<ContentReviewPage />} />
             <Route path="spam" element={<SpamPage />} />
+            <Route path="event-payments" element={<EventPaymentsPage />} />
+            <Route path="bookings" element={<AdminBookingsPage />} />
+            <Route path="facilities" element={<AdminFacilitiesPage />} />
           </Route>
 
           {/* Catch all */}

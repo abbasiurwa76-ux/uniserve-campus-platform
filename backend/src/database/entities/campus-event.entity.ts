@@ -53,6 +53,26 @@ export class CampusEvent {
   @Column({ type: 'int', default: 0 })
   capacity: number;
 
+  @Column({ name: 'is_paid', type: 'boolean', default: false })
+  isPaid: boolean;
+
+  @Column({
+    name: 'fee_amount',
+    type: 'numeric',
+    precision: 10,
+    scale: 2,
+    default: 0,
+  })
+  feeAmount: number;
+
+  @Column({
+    name: 'raast_merchant_id',
+    type: 'varchar',
+    length: 100,
+    nullable: true,
+  })
+  raastMerchantId: string | null;
+
   @ManyToOne(() => User, (user) => user.eventsCreated, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'created_by_id' })
   createdBy: User;

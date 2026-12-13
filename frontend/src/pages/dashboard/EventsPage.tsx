@@ -1,9 +1,9 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react'
-import { PartyPopper, Printer } from 'lucide-react'
+import { PartyPopper } from 'lucide-react'
 import { eventsApi, getErrorMessage } from '@/api'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { addToast } from '@/store/uiSlice'
-import { UserRole, VenueType } from '@/utils/constants'
+import { UserRole, VenueType, STATUS_COLORS } from '@/utils/constants'
 import type { CampusEvent, EventRegistration } from '@/types'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -13,20 +13,28 @@ import { Badge } from '@/components/ui/Badge'
 import { Modal } from '@/components/ui/Modal'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
-import { TicketBarcode } from '@/components/events/TicketBarcode'
+import { EventSlip } from '@/components/events/EventSlip'
 
 type VenueFilter = 'ALL' | 'UNIVERSITY' | 'ISLAMABAD'
-
-function ticketCodeFor(registration: EventRegistration): string {
-  if (registration.barcode?.trim()) return registration.barcode.trim()
-  return `US-${registration.id.replace(/-/g, '').slice(0, 12).toUpperCase()}`
-}
 
 function venueLabel(event: CampusEvent): string {
   if (event.venueType === VenueType.CITY || event.venueType === 'CITY') {
     return 'Islamabad'
   }
   return 'University'
+}
+
+function feeLabel(event: CampusEvent): string {
+  const amount = Number(event.feeAmount ?? 0)
+  return `PKR ${Number.isFinite(amount) ? amount.toLocaleString() : '0'}`
+}
+
+function isActiveRegistration(reg: EventRegistration) {
+  return reg.status !== 'CANCELLED'
+}
+
+function canShowTicket(reg: EventRegistration) {
+  return reg.status === 'REGISTERED' || reg.status === 'WAITLISTED'
 }
 
 export function EventsPage() {
@@ -39,12 +47,19 @@ export function EventsPage() {
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [actionId, setActionId] = useState<string | null>(null)
+  const [slipDownloading, setSlipDownloading] = useState(false)
   const [showForm, setShowForm] = useState(false)
   const [venueFilter, setVenueFilter] = useState<VenueFilter>('ALL')
   const [ticket, setTicket] = useState<{
     registration: EventRegistration
     event: CampusEvent
   } | null>(null)
+  const [paymentModal, setPaymentModal] = useState<{
+    registration: EventRegistration
+    event: CampusEvent
+  } | null>(null)
+  const [raastReference, setRaastReference] = useState('')
+  const [paying, setPaying] = useState(false)
   const [form, setForm] = useState({
     title: '',
     description: '',
@@ -52,12 +67,14 @@ export function EventsPage() {
     startTime: '',
     endTime: '',
     capacity: '50',
+    isPaid: false,
+    feeAmount: '',
   })
 
   const registrationByEvent = useMemo(() => {
     const map = new Map<string, EventRegistration>()
     registrations.forEach((r) => {
-      if (r.status !== 'CANCELLED') map.set(r.eventId, r)
+      if (isActiveRegistration(r)) map.set(r.eventId, r)
     })
     return map
   }, [registrations])
@@ -124,9 +141,17 @@ export function EventsPage() {
       dispatch(addToast({ type: 'error', message: 'Capacity must be at least 1' }))
       return
     }
+    if (form.isPaid) {
+      const fee = Number(form.feeAmount)
+      if (!Number.isFinite(fee) || fee <= 0) {
+        dispatch(addToast({ type: 'error', message: 'Fee must be greater than 0 when event is paid' }))
+        return
+      }
+    }
 
     setSubmitting(true)
     try {
+      const feeAmount = form.isPaid ? Number(form.feeAmount) : 0
       await eventsApi.create({
         title: form.title.trim(),
         description: form.description.trim(),
@@ -134,6 +159,9 @@ export function EventsPage() {
         startTime: new Date(form.startTime).toISOString(),
         endTime: new Date(form.endTime).toISOString(),
         capacity,
+        isPaid: form.isPaid,
+        feeAmount,
+        ...(form.isPaid ? { raastMerchantId: 'UNISERVE-RAAST-001' } : {}),
       })
       dispatch(addToast({ type: 'success', message: 'Event created' }))
       setShowForm(false)
@@ -144,6 +172,8 @@ export function EventsPage() {
         startTime: '',
         endTime: '',
         capacity: '50',
+        isPaid: false,
+        feeAmount: '',
       })
       await load()
     } catch (error) {
@@ -157,9 +187,21 @@ export function EventsPage() {
     setActionId(event.id)
     try {
       const registration = await eventsApi.register(event.id)
-      dispatch(addToast({ type: 'success', message: 'Registered for event' }))
-      setTicket({ registration, event })
       await load()
+
+      if (event.isPaid) {
+        setPaymentModal({ registration, event })
+        setRaastReference('')
+        dispatch(
+          addToast({
+            type: 'success',
+            message: 'Registration started — complete Raast payment',
+          })
+        )
+      } else {
+        setTicket({ registration, event })
+        dispatch(addToast({ type: 'success', message: 'Registered for event' }))
+      }
     } catch (error) {
       dispatch(addToast({ type: 'error', message: getErrorMessage(error) }))
     } finally {
@@ -184,6 +226,83 @@ export function EventsPage() {
     const registration = registrationByEvent.get(event.id)
     if (!registration) return
     setTicket({ registration, event })
+  }
+
+  const openPayment = (event: CampusEvent) => {
+    const registration = registrationByEvent.get(event.id)
+    if (!registration) return
+    setPaymentModal({ registration, event })
+    setRaastReference(registration.raastReference ?? '')
+  }
+
+  const handlePaySubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!paymentModal) return
+    const ref = raastReference.trim()
+    if (ref.length < 6) {
+      dispatch(
+        addToast({
+          type: 'error',
+          message: 'Raast reference must be at least 6 characters',
+        })
+      )
+      return
+    }
+
+    setPaying(true)
+    try {
+      const registration = await eventsApi.pay(paymentModal.event.id, {
+        raastReference: ref,
+      })
+      setPaymentModal(null)
+      setRaastReference('')
+      dispatch(
+        addToast({
+          type: 'success',
+          message: 'Waiting for admin approval',
+        })
+      )
+      await load()
+      if (registration.status === 'AWAITING_APPROVAL') {
+        // keep messaging clear in UI via list badges
+      }
+    } catch (error) {
+      dispatch(addToast({ type: 'error', message: getErrorMessage(error) }))
+    } finally {
+      setPaying(false)
+    }
+  }
+
+  const handleSimulatePay = async () => {
+    if (!paymentModal) return
+    setPaying(true)
+    try {
+      await eventsApi.simulatePayment(paymentModal.registration.id)
+      setPaymentModal(null)
+      setRaastReference('')
+      dispatch(
+        addToast({
+          type: 'success',
+          message: 'Waiting for admin approval',
+        })
+      )
+      await load()
+    } catch (error) {
+      dispatch(addToast({ type: 'error', message: getErrorMessage(error) }))
+    } finally {
+      setPaying(false)
+    }
+  }
+
+  const handleDownloadSlip = async (registration: EventRegistration) => {
+    setSlipDownloading(true)
+    try {
+      await eventsApi.downloadSlip(registration.id)
+    } catch (error) {
+      dispatch(addToast({ type: 'error', message: getErrorMessage(error) }))
+    } finally {
+      setSlipDownloading(false)
+    }
   }
 
   return (
@@ -267,6 +386,35 @@ export function EventsPage() {
                   value={form.capacity}
                   onChange={(e) => setForm((f) => ({ ...f, capacity: e.target.value }))}
                 />
+                <div className="flex flex-col gap-3 justify-end">
+                  <label className="flex items-center gap-2 text-sm text-[var(--text-primary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="rounded border-[var(--border-color)]"
+                      checked={form.isPaid}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          isPaid: e.target.checked,
+                          feeAmount: e.target.checked ? f.feeAmount : '',
+                        }))
+                      }
+                    />
+                    Is Paid
+                  </label>
+                  {form.isPaid && (
+                    <Input
+                      id="event-fee"
+                      label="Fee amount (PKR)"
+                      type="number"
+                      min={1}
+                      step="1"
+                      required
+                      value={form.feeAmount}
+                      onChange={(e) => setForm((f) => ({ ...f, feeAmount: e.target.value }))}
+                    />
+                  )}
+                </div>
                 <div className="md:col-span-2">
                   <Textarea
                     id="event-description"
@@ -313,7 +461,15 @@ export function EventsPage() {
                         <h2 className="font-semibold text-[var(--text-primary)]">{item.title}</h2>
                         <Badge variant="info">{item.status}</Badge>
                         <Badge variant="primary">{venueLabel(item)}</Badge>
+                        <Badge variant={item.isPaid ? 'warning' : 'success'}>
+                          {item.isPaid ? `Paid · ${feeLabel(item)}` : 'Free'}
+                        </Badge>
                         {item.city && <Badge>{item.city}</Badge>}
+                        {registration && (
+                          <Badge className={STATUS_COLORS[registration.status] || ''}>
+                            {registration.status.replace(/_/g, ' ')}
+                          </Badge>
+                        )}
                       </div>
                       <p className="text-sm text-[var(--text-secondary)] mt-1">{item.description}</p>
                       <p className="text-xs text-[var(--text-tertiary)] mt-2">
@@ -323,13 +479,40 @@ export function EventsPage() {
                           ? ` · ${item.registrationCount}/${item.capacity} registered`
                           : ` · Cap ${item.capacity}`}
                       </p>
+                      {registration?.status === 'AWAITING_APPROVAL' && (
+                        <p className="text-sm text-amber-600 dark:text-amber-400 mt-2">
+                          Waiting for admin approval
+                        </p>
+                      )}
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {isRegistered ? (
                         <>
-                          <Button size="sm" variant="secondary" onClick={() => openTicket(item)}>
-                            View ticket
-                          </Button>
+                          {registration.status === 'PAYMENT_PENDING' && (
+                            <Button size="sm" onClick={() => openPayment(item)}>
+                              Complete payment
+                            </Button>
+                          )}
+                          {canShowTicket(registration) && (
+                            <>
+                              <Button size="sm" variant="secondary" onClick={() => openTicket(item)}>
+                                View Ticket
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                loading={slipDownloading && actionId === item.id}
+                                onClick={() => {
+                                  setActionId(item.id)
+                                  handleDownloadSlip(registration).finally(() =>
+                                    setActionId(null)
+                                  )
+                                }}
+                              >
+                                Download Slip
+                              </Button>
+                            </>
+                          )}
                           <Button
                             variant="secondary"
                             size="sm"
@@ -362,46 +545,78 @@ export function EventsPage() {
         open={!!ticket}
         onClose={() => setTicket(null)}
         title="Event ticket"
-        description="Show this ticket at the venue entrance"
+        description="Show this slip at the venue entrance"
         size="md"
       >
         {ticket && (
-          <article className="space-y-4 print:p-4" id="event-ticket-print">
-            <header className="text-center space-y-1">
-              <p className="text-xs uppercase tracking-wide text-[var(--text-tertiary)]">
-                UniServe Ticket
-              </p>
-              <h2 className="text-xl font-semibold text-[var(--text-primary)]">
-                {ticket.event.title}
-              </h2>
-              <p className="text-sm text-[var(--text-secondary)]">
-                {ticket.event.location}
-                {ticket.event.city ? ` · ${ticket.event.city}` : ''} · {venueLabel(ticket.event)}
-              </p>
-              <p className="text-sm text-[var(--text-secondary)]">
-                {new Date(ticket.event.startTime).toLocaleString()}
-              </p>
-            </header>
+          <EventSlip
+            event={ticket.event}
+            registration={ticket.registration}
+            user={user}
+            downloading={slipDownloading}
+            onDownload={() => handleDownloadSlip(ticket.registration)}
+          />
+        )}
+      </Modal>
 
-            <section aria-label="Barcode">
-              <TicketBarcode value={ticketCodeFor(ticket.registration)} />
-            </section>
+      <Modal
+        open={!!paymentModal}
+        onClose={() => {
+          if (!paying) {
+            setPaymentModal(null)
+            setRaastReference('')
+          }
+        }}
+        title="Raast payment"
+        description="Pay via Raast / JazzCash / bank app, then submit your transaction reference"
+        size="md"
+      >
+        {paymentModal && (
+          <form onSubmit={handlePaySubmit} className="space-y-4" noValidate>
+            <div className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4 space-y-2 text-sm">
+              <p className="font-medium text-[var(--text-primary)]">{paymentModal.event.title}</p>
+              <p className="text-[var(--text-secondary)]">
+                Amount:{' '}
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {feeLabel(paymentModal.event)}
+                </span>
+              </p>
+              <p className="text-[var(--text-secondary)]">
+                Merchant ID:{' '}
+                <span className="font-mono text-[var(--text-primary)]">
+                  {paymentModal.event.raastMerchantId || 'UNISERVE-RAAST-001'}
+                </span>
+              </p>
+              <p className="text-xs text-[var(--text-tertiary)]">
+                Pay via Raast / JazzCash / bank app using the merchant ID above, then enter the
+                transaction reference from your receipt.
+              </p>
+            </div>
 
-            <footer className="flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--text-tertiary)]">
-              <span>
-                Attendee: {user?.name ?? 'Guest'} · Status: {ticket.registration.status}
-              </span>
-              <Button
-                size="sm"
-                variant="secondary"
-                type="button"
-                onClick={() => window.print()}
-              >
-                <Printer className="w-4 h-4 mr-1" />
-                Print
+            <Input
+              id="raast-reference"
+              label="Raast transaction reference"
+              required
+              minLength={6}
+              placeholder="e.g. RAAST-1712345678"
+              value={raastReference}
+              onChange={(e) => setRaastReference(e.target.value)}
+            />
+
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" loading={paying}>
+                Submit payment
               </Button>
-            </footer>
-          </article>
+              <Button
+                type="button"
+                variant="secondary"
+                loading={paying}
+                onClick={handleSimulatePay}
+              >
+                Simulate Raast Payment
+              </Button>
+            </div>
+          </form>
         )}
       </Modal>
     </div>

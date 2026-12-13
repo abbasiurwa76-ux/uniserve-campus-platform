@@ -22,11 +22,24 @@ import { Textarea } from '@/components/ui/Textarea'
 import { Select } from '@/components/ui/Select'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
+import { Modal } from '@/components/ui/Modal'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { cn } from '@/lib/cn'
 
 type ViewMode = 'list' | 'calendar'
+
+function facilityOptionLabel(f: Facility): string {
+  const place = f.location || f.building || f.roomNumber
+  return place ? `${f.name} (${place})` : f.name
+}
+
+function statusDotClass(status: string): string {
+  if (status === 'APPROVED') return 'bg-green-500'
+  if (status === 'PENDING') return 'bg-amber-500'
+  if (status === 'REJECTED') return 'bg-red-500'
+  return 'bg-gray-400'
+}
 
 export function BookingsPage() {
   const dispatch = useAppDispatch()
@@ -37,6 +50,8 @@ export function BookingsPage() {
   const [showForm, setShowForm] = useState(false)
   const [view, setView] = useState<ViewMode>('list')
   const [monthCursor, setMonthCursor] = useState(() => startOfMonth(new Date()))
+  const [selectedDay, setSelectedDay] = useState(() => new Date())
+  const [detailBooking, setDetailBooking] = useState<Booking | null>(null)
   const [form, setForm] = useState({
     facilityId: '',
     startTime: '',
@@ -84,6 +99,20 @@ export function BookingsPage() {
     return map
   }, [items])
 
+  const selectedDayKey = format(selectedDay, 'yyyy-MM-dd')
+  const selectedDayBookings = useMemo(() => {
+    const list = bookingsByDay.get(selectedDayKey) ?? []
+    return [...list].sort(
+      (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
+    )
+  }, [bookingsByDay, selectedDayKey])
+
+  const goToday = () => {
+    const today = new Date()
+    setMonthCursor(startOfMonth(today))
+    setSelectedDay(today)
+  }
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     if (!form.facilityId) {
@@ -124,7 +153,7 @@ export function BookingsPage() {
 
   const facilityOptions =
     facilities.length > 0
-      ? facilities.map((f) => ({ value: f.id, label: `${f.name} (${f.location})` }))
+      ? facilities.map((f) => ({ value: f.id, label: facilityOptionLabel(f) }))
       : [{ value: '', label: 'No facilities loaded — enter UUID below' }]
 
   return (
@@ -222,89 +251,175 @@ export function BookingsPage() {
           <LoadingSpinner />
         </div>
       ) : view === 'calendar' ? (
-        <section aria-label="Bookings calendar" className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => setMonthCursor((m) => addMonths(m, -1))}
-            >
-              Previous
-            </Button>
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-              {format(monthCursor, 'MMMM yyyy')}
-            </h2>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => setMonthCursor((m) => addMonths(m, 1))}
-            >
-              Next
-            </Button>
-          </div>
+        <section
+          aria-label="Bookings calendar"
+          className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4"
+        >
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-label="Previous month"
+                  onClick={() => setMonthCursor((m) => addMonths(m, -1))}
+                >
+                  Previous
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-label="Next month"
+                  onClick={() => setMonthCursor((m) => addMonths(m, 1))}
+                >
+                  Next
+                </Button>
+                <Button size="sm" variant="secondary" onClick={goToday}>
+                  Today
+                </Button>
+              </div>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                {format(monthCursor, 'MMMM yyyy')}
+              </h2>
+            </div>
 
-          <Card className="overflow-x-auto p-2">
-            <table className="w-full min-w-[640px] border-collapse table-fixed">
-              <thead>
-                <tr>
-                  {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
-                    <th
-                      key={day}
-                      scope="col"
-                      className="p-2 text-xs font-medium text-[var(--text-tertiary)]"
-                    >
-                      {day}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {Array.from({ length: calendarDays.length / 7 }).map((_, weekIdx) => (
-                  <tr key={weekIdx}>
-                    {calendarDays.slice(weekIdx * 7, weekIdx * 7 + 7).map((day) => {
-                      const key = format(day, 'yyyy-MM-dd')
-                      const dayBookings = bookingsByDay.get(key) ?? []
-                      return (
-                        <td
-                          key={key}
-                          className={cn(
-                            'align-top border border-[var(--border-color)] p-2 h-28',
-                            !isSameMonth(day, monthCursor) && 'bg-[var(--bg-tertiary)]/40'
-                          )}
-                        >
-                          <div
+            <Card className="overflow-x-auto p-2">
+              <table
+                className="w-full min-w-[640px] border-collapse table-fixed"
+                role="grid"
+                aria-label={`${format(monthCursor, 'MMMM yyyy')} calendar`}
+              >
+                <thead>
+                  <tr role="row">
+                    {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
+                      <th
+                        key={day}
+                        scope="col"
+                        role="columnheader"
+                        className="p-2 text-xs font-medium text-[var(--text-tertiary)]"
+                      >
+                        {day}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from({ length: calendarDays.length / 7 }).map((_, weekIdx) => (
+                    <tr key={weekIdx} role="row">
+                      {calendarDays.slice(weekIdx * 7, weekIdx * 7 + 7).map((day) => {
+                        const key = format(day, 'yyyy-MM-dd')
+                        const dayBookings = bookingsByDay.get(key) ?? []
+                        const isToday = isSameDay(day, new Date())
+                        const isSelected = isSameDay(day, selectedDay)
+                        const inMonth = isSameMonth(day, monthCursor)
+
+                        return (
+                          <td
+                            key={key}
+                            role="gridcell"
+                            aria-selected={isSelected}
                             className={cn(
-                              'text-xs font-medium mb-1',
-                              isSameDay(day, new Date())
-                                ? 'text-brand-primary'
-                                : 'text-[var(--text-secondary)]'
+                              'align-top border border-[var(--border-color)] p-1 h-24',
+                              !inMonth && 'bg-[var(--bg-tertiary)]/40'
                             )}
                           >
-                            {format(day, 'd')}
-                          </div>
-                          <ul className="space-y-1">
-                            {dayBookings.slice(0, 3).map((booking) => (
-                              <li key={booking.id}>
-                                <span className="block truncate rounded px-1 py-0.5 text-[10px] bg-brand-primary/10 text-[var(--text-primary)]">
-                                  {booking.facility?.name ?? 'Booking'} ·{' '}
-                                  {format(new Date(booking.startTime), 'HH:mm')}
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDay(day)}
+                              className={cn(
+                                'w-full h-full text-left rounded-md p-1.5 transition-colors',
+                                'hover:bg-[var(--bg-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary',
+                                isSelected && 'bg-brand-primary/10',
+                                isToday && 'ring-2 ring-brand-primary ring-inset'
+                              )}
+                              aria-label={`${format(day, 'MMMM d, yyyy')}${
+                                dayBookings.length
+                                  ? `, ${dayBookings.length} booking${dayBookings.length === 1 ? '' : 's'}`
+                                  : ''
+                              }`}
+                            >
+                              <span
+                                className={cn(
+                                  'inline-flex items-center justify-center w-7 h-7 text-xs font-medium rounded-full',
+                                  isToday
+                                    ? 'bg-brand-primary text-white'
+                                    : 'text-[var(--text-secondary)]'
+                                )}
+                              >
+                                {format(day, 'd')}
+                              </span>
+                              {dayBookings.length > 0 && (
+                                <span
+                                  className="mt-2 flex flex-wrap gap-1"
+                                  aria-hidden="true"
+                                >
+                                  {dayBookings.slice(0, 4).map((b) => (
+                                    <span
+                                      key={b.id}
+                                      className={cn(
+                                        'w-1.5 h-1.5 rounded-full',
+                                        statusDotClass(b.status)
+                                      )}
+                                    />
+                                  ))}
                                 </span>
-                              </li>
-                            ))}
-                            {dayBookings.length > 3 && (
-                              <li className="text-[10px] text-[var(--text-tertiary)]">
-                                +{dayBookings.length - 3} more
-                              </li>
-                            )}
-                          </ul>
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Card>
+                              )}
+                            </button>
+                          </td>
+                        )
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          </div>
+
+          <aside
+            className="lg:sticky lg:top-6 h-fit"
+            aria-label={`Bookings for ${format(selectedDay, 'MMMM d, yyyy')}`}
+          >
+            <Card className="p-4 space-y-3">
+              <div>
+                <h3 className="font-semibold text-[var(--text-primary)]">
+                  {format(selectedDay, 'EEEE, MMM d')}
+                </h3>
+                <p className="text-xs text-[var(--text-tertiary)]">
+                  {selectedDayBookings.length} booking
+                  {selectedDayBookings.length === 1 ? '' : 's'}
+                </p>
+              </div>
+
+              {selectedDayBookings.length === 0 ? (
+                <p className="text-sm text-[var(--text-secondary)]">No bookings this day.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {selectedDayBookings.map((booking) => (
+                    <li key={booking.id}>
+                      <button
+                        type="button"
+                        onClick={() => setDetailBooking(booking)}
+                        className="w-full text-left rounded-lg border border-[var(--border-color)] p-3 hover:bg-[var(--bg-secondary)] transition-colors"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-sm font-medium text-[var(--text-primary)]">
+                            {booking.facility?.name ?? 'Facility'}
+                          </p>
+                          <Badge className={STATUS_COLORS[booking.status] || ''}>
+                            {booking.status}
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-[var(--text-tertiary)] mt-1">
+                          {format(new Date(booking.startTime), 'h:mm a')} –{' '}
+                          {format(new Date(booking.endTime), 'h:mm a')}
+                        </p>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          </aside>
         </section>
       ) : items.length === 0 ? (
         <EmptyState
@@ -336,6 +451,49 @@ export function BookingsPage() {
           ))}
         </section>
       )}
+
+      <Modal
+        open={!!detailBooking}
+        onClose={() => setDetailBooking(null)}
+        title="Booking details"
+        size="sm"
+      >
+        {detailBooking && (
+          <dl className="space-y-3 text-sm">
+            <div>
+              <dt className="text-[var(--text-tertiary)]">Facility</dt>
+              <dd className="font-medium text-[var(--text-primary)]">
+                {detailBooking.facility?.name ?? '—'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[var(--text-tertiary)]">Purpose</dt>
+              <dd className="text-[var(--text-primary)]">{detailBooking.purpose}</dd>
+            </div>
+            <div>
+              <dt className="text-[var(--text-tertiary)]">Time</dt>
+              <dd className="text-[var(--text-primary)]">
+                {new Date(detailBooking.startTime).toLocaleString()} →{' '}
+                {new Date(detailBooking.endTime).toLocaleString()}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[var(--text-tertiary)]">Status</dt>
+              <dd>
+                <Badge className={STATUS_COLORS[detailBooking.status] || ''}>
+                  {detailBooking.status}
+                </Badge>
+              </dd>
+            </div>
+            {detailBooking.rejectionReason && (
+              <div>
+                <dt className="text-[var(--text-tertiary)]">Rejection reason</dt>
+                <dd className="text-[var(--text-primary)]">{detailBooking.rejectionReason}</dd>
+              </div>
+            )}
+          </dl>
+        )}
+      </Modal>
     </div>
   )
 }
