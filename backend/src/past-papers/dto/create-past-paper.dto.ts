@@ -3,14 +3,37 @@ import {
   IsInt,
   IsOptional,
   IsUUID,
-  IsUrl,
   MinLength,
   MaxLength,
   Min,
   Max,
+  Validate,
+  ValidatorConstraint,
+  ValidatorConstraintInterface,
+  ValidationArguments,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
+
+@ValidatorConstraint({ name: 'isFileUrlOrDataUrl', async: false })
+export class IsFileUrlOrDataUrlConstraint
+  implements ValidatorConstraintInterface
+{
+  validate(value: unknown): boolean {
+    if (value == null || value === '') return true;
+    if (typeof value !== 'string') return false;
+    if (value.length > 8_000_000) return false;
+    return (
+      /^https?:\/\//i.test(value) ||
+      /^data:image\//i.test(value) ||
+      /^data:application\/pdf/i.test(value)
+    );
+  }
+
+  defaultMessage(_args: ValidationArguments): string {
+    return 'fileUrl must be an http(s) URL or a data:image / data:application/pdf URL';
+  }
+}
 
 export class CreatePastPaperDto {
   @ApiProperty({ example: 'CS301 Midterm Spring 2025' })
@@ -46,10 +69,13 @@ export class CreatePastPaperDto {
 
   @ApiPropertyOptional({
     example: 'https://storage.uniserve.edu/papers/cs301-mid.pdf',
+    description:
+      'HTTP(S) URL or base64 data URL (data:image/... or data:application/pdf;base64,...)',
   })
   @IsOptional()
-  @IsUrl({ require_protocol: true })
-  @MaxLength(500)
+  @IsString()
+  @MaxLength(8_000_000)
+  @Validate(IsFileUrlOrDataUrlConstraint)
   fileUrl?: string;
 
   @ApiPropertyOptional({ example: 'uuid-of-department' })

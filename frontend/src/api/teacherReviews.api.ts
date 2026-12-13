@@ -27,10 +27,13 @@ export const teacherReviewsApi = {
   },
 
   getSummary: async (): Promise<TeacherRatingSummary[]> => {
-    const response = await apiClient.get<TeacherRatingSummary[]>(
-      API_ENDPOINTS.TEACHER_REVIEWS.SUMMARY
-    )
-    return response.data
+    const response = await apiClient.get<
+      TeacherRatingSummary[] | { data: TeacherRatingSummary[] }
+    >(API_ENDPOINTS.TEACHER_REVIEWS.SUMMARY)
+    const payload = response.data
+    if (Array.isArray(payload)) return payload
+    if (payload && Array.isArray(payload.data)) return payload.data
+    return []
   },
 
   create: async (data: CreateTeacherReviewData): Promise<TeacherReview> => {

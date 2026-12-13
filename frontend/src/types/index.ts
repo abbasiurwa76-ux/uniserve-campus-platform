@@ -387,10 +387,13 @@ export interface TeacherReview {
   rating: number
   comment: string
   isAnonymous: boolean
-  studentId: string
+  studentId?: string
   student?: User
+  moderationStatus?: ModerationStatus
+  aiSpamScore?: number | null
+  aiReviewNote?: string | null
   createdAt: string
-  updatedAt: string
+  updatedAt?: string
 }
 
 export interface CreateTeacherReviewData {
