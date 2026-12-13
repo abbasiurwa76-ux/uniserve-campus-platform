@@ -5,14 +5,12 @@ import { motion, AnimatePresence } from 'framer-motion'
 import {
   Search,
   FileText,
-  Users,
   Building2,
   Calendar,
-  Settings,
   LayoutDashboard,
-  Brain,
-  BarChart3,
-  FileSearch,
+  ShieldCheck,
+  Ban,
+  CreditCard,
 } from 'lucide-react'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { closeCommandPalette } from '@/store/uiSlice'
@@ -22,13 +20,11 @@ const commands = [
     group: 'Navigation',
     items: [
       { icon: LayoutDashboard, label: 'Dashboard', path: '/admin', keywords: ['home', 'overview'] },
-      { icon: Users, label: 'Users', path: '/admin/users', keywords: ['people', 'accounts'] },
-      { icon: Building2, label: 'Departments', path: '/admin/departments', keywords: ['dept'] },
-      { icon: FileText, label: 'Facilities', path: '/admin/facilities', keywords: ['rooms', 'booking'] },
-      { icon: Brain, label: 'AI Triage', path: '/admin/ai-triage', keywords: ['classify', 'ml'] },
-      { icon: BarChart3, label: 'Analytics', path: '/admin/analytics', keywords: ['stats', 'metrics'] },
-      { icon: FileSearch, label: 'Audit Logs', path: '/admin/audit', keywords: ['logs', 'history'] },
-      { icon: Settings, label: 'Settings', path: '/admin/settings', keywords: ['config', 'preferences'] },
+      { icon: ShieldCheck, label: 'Content Review', path: '/admin/review', keywords: ['moderation', 'approve'] },
+      { icon: Ban, label: 'Spam', path: '/admin/spam', keywords: ['flagged'] },
+      { icon: CreditCard, label: 'Event Payments', path: '/admin/event-payments', keywords: ['raast', 'paid'] },
+      { icon: Calendar, label: 'Admin Bookings', path: '/admin/bookings', keywords: ['approve', 'facility'] },
+      { icon: Building2, label: 'Facilities', path: '/admin/facilities', keywords: ['rooms', 'labs'] },
     ],
   },
   {

@@ -1,138 +1,203 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { 
-  Users, 
-  FileText, 
-  Calendar, 
+import {
+  FileText,
+  Calendar,
+  CreditCard,
+  ShieldCheck,
   CheckCircle,
   Clock,
-  Brain
+  Brain,
 } from 'lucide-react'
+import { bookingsApi, eventsApi, moderationApi, getErrorMessage } from '@/api'
+import { useAppDispatch } from '@/store/hooks'
+import { addToast } from '@/store/uiSlice'
+import { BookingStatus, ModerationStatus } from '@/utils/constants'
 import { StatCard } from '@/components/ui/StatCard'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card'
-import { StatusBadge } from '@/components/ui/StatusBadge'
-import { ComplaintStatus } from '@/utils/constants'
+import { Button } from '@/components/ui/Button'
+import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 
-// Mock data - would come from API
-const stats = {
-  totalUsers: 2547,
-  activeComplaints: 42,
-  pendingBookings: 15,
-  aiAccuracy: 91.2,
-  complaintsToday: 8,
-  resolvedToday: 12,
+interface DashboardCounts {
+  moderationQueue: number | null
+  pendingPayments: number | null
+  pendingBookings: number | null
 }
 
-const recentComplaints = [
-  { id: '1', title: 'WiFi not working', status: 'SUBMITTED' as ComplaintStatus, user: 'John Doe', time: '5 min ago' },
-  { id: '2', title: 'AC broken', status: 'IN_PROGRESS' as ComplaintStatus, user: 'Jane Smith', time: '15 min ago' },
-  { id: '3', title: 'Lost ID card', status: 'ASSIGNED' as ComplaintStatus, user: 'Bob Johnson', time: '1 hour ago' },
-]
-
 export function AdminDashboard() {
+  const dispatch = useAppDispatch()
+  const [loading, setLoading] = useState(true)
+  const [counts, setCounts] = useState<DashboardCounts>({
+    moderationQueue: null,
+    pendingPayments: null,
+    pendingBookings: null,
+  })
+
+  useEffect(() => {
+    let cancelled = false
+
+    const load = async () => {
+      setLoading(true)
+      const next: DashboardCounts = {
+        moderationQueue: null,
+        pendingPayments: null,
+        pendingBookings: null,
+      }
+
+      try {
+        const queue = await moderationApi.getQueue()
+        next.moderationQueue = queue.filter(
+          (item) =>
+            item.moderationStatus === ModerationStatus.PENDING ||
+            item.moderationStatus === ModerationStatus.AI_APPROVED
+        ).length
+      } catch {
+        /* graceful fallback */
+      }
+
+      try {
+        const payments = await eventsApi.getPendingPayments()
+        next.pendingPayments = payments.length
+      } catch {
+        /* graceful fallback */
+      }
+
+      try {
+        const bookings = await bookingsApi.getAll({
+          page: 1,
+          limit: 1,
+          status: BookingStatus.PENDING,
+        })
+        next.pendingBookings = bookings.meta?.total ?? bookings.data?.length ?? 0
+      } catch {
+        /* graceful fallback */
+      }
+
+      if (!cancelled) {
+        setCounts(next)
+        setLoading(false)
+      }
+    }
+
+    load().catch((error) => {
+      if (!cancelled) {
+        dispatch(addToast({ type: 'error', message: getErrorMessage(error) }))
+        setLoading(false)
+      }
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [dispatch])
+
+  const display = (value: number | null) => (value === null ? '—' : value)
+
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div>
         <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">Admin Dashboard</h1>
         <p className="text-[var(--text-secondary)]">System overview and key metrics</p>
       </div>
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-        >
-          <StatCard
-            title="Total Users"
-            value={stats.totalUsers}
-            icon={Users}
-            trend={{ value: 12, isPositive: true }}
-            description="vs last month"
-          />
-        </motion.div>
+      {loading ? (
+        <div className="flex justify-center py-12">
+          <LoadingSpinner />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.1 }}
+          >
+            <StatCard
+              title="Moderation queue"
+              value={display(counts.moderationQueue)}
+              icon={ShieldCheck}
+              description="Pending / AI-approved items"
+            />
+          </motion.div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-        >
-          <StatCard
-            title="Active Complaints"
-            value={stats.activeComplaints}
-            icon={FileText}
-            description={`${stats.complaintsToday} submitted today`}
-          />
-        </motion.div>
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.2 }}
+          >
+            <StatCard
+              title="Pending payments"
+              value={display(counts.pendingPayments)}
+              icon={CreditCard}
+              description="Paid events awaiting approval"
+            />
+          </motion.div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-        >
-          <StatCard
-            title="Pending Bookings"
-            value={stats.pendingBookings}
-            icon={Calendar}
-            description="Awaiting approval"
-          />
-        </motion.div>
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.3 }}
+          >
+            <StatCard
+              title="Pending bookings"
+              value={display(counts.pendingBookings)}
+              icon={Calendar}
+              description="Facility requests awaiting approval"
+            />
+          </motion.div>
+        </div>
+      )}
 
+      <div className="grid lg:grid-cols-2 gap-6">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.4 }}
         >
-          <StatCard
-            title="AI Accuracy"
-            value={`${stats.aiAccuracy}%`}
-            icon={Brain}
-            trend={{ value: 1.2, isPositive: true }}
-            description="Classification accuracy"
-          />
-        </motion.div>
-      </div>
-
-      <div className="grid lg:grid-cols-2 gap-6">
-        {/* Recent Complaints */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.5 }}
-        >
           <Card>
             <CardHeader>
-              <CardTitle>Recent Complaints</CardTitle>
+              <CardTitle>Quick links</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="space-y-4">
-                {recentComplaints.map((complaint) => (
-                  <div
-                    key={complaint.id}
-                    className="flex items-center justify-between p-3 rounded-lg hover:bg-[var(--bg-secondary)] transition-colors"
-                  >
-                    <div className="flex-1">
-                      <p className="font-medium text-[var(--text-primary)] mb-1">
-                        {complaint.title}
-                      </p>
-                      <p className="text-sm text-[var(--text-tertiary)]">
-                        {complaint.user} • {complaint.time}
-                      </p>
-                    </div>
-                    <StatusBadge status={complaint.status} />
-                  </div>
-                ))}
+              <div className="flex flex-wrap gap-2">
+                <Link to="/admin/review" className="inline-flex">
+                  <Button size="sm" variant="secondary" type="button">
+                    <ShieldCheck className="w-4 h-4 mr-1" />
+                    Content Review
+                  </Button>
+                </Link>
+                <Link to="/admin/event-payments" className="inline-flex">
+                  <Button size="sm" variant="secondary" type="button">
+                    <CreditCard className="w-4 h-4 mr-1" />
+                    Event Payments
+                  </Button>
+                </Link>
+                <Link to="/admin/bookings" className="inline-flex">
+                  <Button size="sm" variant="secondary" type="button">
+                    <Calendar className="w-4 h-4 mr-1" />
+                    Bookings
+                  </Button>
+                </Link>
+                <Link to="/admin/facilities" className="inline-flex">
+                  <Button size="sm" variant="secondary" type="button">
+                    <FileText className="w-4 h-4 mr-1" />
+                    Facilities
+                  </Button>
+                </Link>
+                <Link to="/admin/spam" className="inline-flex">
+                  <Button size="sm" variant="secondary" type="button">
+                    Spam queue
+                  </Button>
+                </Link>
               </div>
             </CardContent>
           </Card>
         </motion.div>
 
-        {/* Quick Actions */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.6 }}
+          transition={{ delay: 0.5 }}
         >
           <Card>
             <CardHeader>
@@ -146,11 +211,11 @@ export function AdminDashboard() {
                       <CheckCircle className="w-5 h-5 text-green-600 dark:text-green-400" />
                     </div>
                     <div>
-                      <p className="font-medium text-[var(--text-primary)]">Database</p>
-                      <p className="text-sm text-[var(--text-tertiary)]">Operational</p>
+                      <p className="font-medium text-[var(--text-primary)]">API</p>
+                      <p className="text-sm text-[var(--text-tertiary)]">Connected</p>
                     </div>
                   </div>
-                  <span className="text-sm font-medium text-green-600">99.9%</span>
+                  <span className="text-sm font-medium text-green-600">Live</span>
                 </div>
 
                 <div className="flex items-center justify-between">
@@ -159,8 +224,12 @@ export function AdminDashboard() {
                       <Brain className="w-5 h-5 text-green-600 dark:text-green-400" />
                     </div>
                     <div>
-                      <p className="font-medium text-[var(--text-primary)]">AI Model</p>
-                      <p className="text-sm text-[var(--text-tertiary)]">Running</p>
+                      <p className="font-medium text-[var(--text-primary)]">Moderation</p>
+                      <p className="text-sm text-[var(--text-tertiary)]">
+                        {counts.moderationQueue === null
+                          ? 'Unavailable'
+                          : `${counts.moderationQueue} in queue`}
+                      </p>
                     </div>
                   </div>
                   <span className="text-sm font-medium text-green-600">Active</span>
@@ -172,11 +241,15 @@ export function AdminDashboard() {
                       <Clock className="w-5 h-5 text-amber-600 dark:text-amber-400" />
                     </div>
                     <div>
-                      <p className="font-medium text-[var(--text-primary)]">SLA Compliance</p>
-                      <p className="text-sm text-[var(--text-tertiary)]">3 overdue</p>
+                      <p className="font-medium text-[var(--text-primary)]">Approvals</p>
+                      <p className="text-sm text-[var(--text-tertiary)]">
+                        Payments & bookings pending review
+                      </p>
                     </div>
                   </div>
-                  <span className="text-sm font-medium text-amber-600">92%</span>
+                  <span className="text-sm font-medium text-amber-600">
+                    {(counts.pendingPayments ?? 0) + (counts.pendingBookings ?? 0)}
+                  </span>
                 </div>
               </div>
             </CardContent>

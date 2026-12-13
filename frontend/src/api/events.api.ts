@@ -6,7 +6,19 @@ import type {
   EventFilters,
   EventRegistration,
   PaginatedResponse,
+  PayEventData,
 } from '@/types'
+
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = window.URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  window.URL.revokeObjectURL(url)
+}
 
 export const eventsApi = {
   getAll: async (filters?: EventFilters): Promise<PaginatedResponse<CampusEvent>> => {
@@ -47,6 +59,57 @@ export const eventsApi = {
 
   cancel: async (id: string): Promise<CampusEvent> => {
     const response = await apiClient.patch<CampusEvent>(API_ENDPOINTS.EVENTS.CANCEL(id))
+    return response.data
+  },
+
+  /** Submit Raast transaction reference after registering for a paid event. */
+  pay: async (eventId: string, data: PayEventData): Promise<EventRegistration> => {
+    const response = await apiClient.post<EventRegistration>(
+      API_ENDPOINTS.EVENTS.PAY(eventId),
+      data
+    )
+    return response.data
+  },
+
+  /** Demo helper — simulates a successful Raast payment. */
+  simulatePayment: async (registrationId: string): Promise<EventRegistration> => {
+    const response = await apiClient.post<EventRegistration>(
+      API_ENDPOINTS.EVENTS.SIMULATE_PAY(registrationId)
+    )
+    return response.data
+  },
+
+  /** Download registration slip as PDF. */
+  downloadSlip: async (registrationId: string): Promise<void> => {
+    const response = await apiClient.get(API_ENDPOINTS.EVENTS.SLIP(registrationId), {
+      responseType: 'blob',
+    })
+    const blob = new Blob([response.data], { type: 'application/pdf' })
+    triggerBlobDownload(blob, `event-slip-${registrationId.slice(0, 8)}.pdf`)
+  },
+
+  getPendingPayments: async (): Promise<EventRegistration[]> => {
+    const response = await apiClient.get<EventRegistration[]>(
+      API_ENDPOINTS.EVENTS.PENDING_PAYMENTS
+    )
+    return Array.isArray(response.data) ? response.data : []
+  },
+
+  approvePayment: async (registrationId: string): Promise<EventRegistration> => {
+    const response = await apiClient.patch<EventRegistration>(
+      API_ENDPOINTS.EVENTS.APPROVE_PAYMENT(registrationId)
+    )
+    return response.data
+  },
+
+  rejectPayment: async (
+    registrationId: string,
+    reason?: string
+  ): Promise<EventRegistration> => {
+    const response = await apiClient.patch<EventRegistration>(
+      API_ENDPOINTS.EVENTS.REJECT_PAYMENT(registrationId),
+      reason ? { reason } : undefined
+    )
     return response.data
   },
 }

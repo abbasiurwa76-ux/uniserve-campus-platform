@@ -9,7 +9,10 @@ import {
   Unique,
   Index,
 } from 'typeorm';
-import { EventRegistrationStatus } from '../../common/enums';
+import {
+  EventRegistrationStatus,
+  PaymentStatus,
+} from '../../common/enums';
 import { User } from './user.entity';
 import { CampusEvent } from './campus-event.entity';
 
@@ -17,6 +20,7 @@ import { CampusEvent } from './campus-event.entity';
 @Unique(['eventId', 'userId'])
 @Index(['userId'])
 @Index(['eventId', 'status'])
+@Index(['paymentStatus'])
 export class EventRegistration {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -46,6 +50,45 @@ export class EventRegistration {
     default: EventRegistrationStatus.REGISTERED,
   })
   status: EventRegistrationStatus;
+
+  @Column({
+    name: 'payment_status',
+    type: 'enum',
+    enum: PaymentStatus,
+    enumName: 'payment_status_enum',
+    default: PaymentStatus.NOT_REQUIRED,
+  })
+  paymentStatus: PaymentStatus;
+
+  @Column({
+    name: 'raast_reference',
+    type: 'varchar',
+    length: 100,
+    nullable: true,
+  })
+  raastReference: string | null;
+
+  @Column({ name: 'paid_at', type: 'timestamp', nullable: true })
+  paidAt: Date | null;
+
+  @Column({
+    name: 'amount_paid',
+    type: 'numeric',
+    precision: 10,
+    scale: 2,
+    nullable: true,
+  })
+  amountPaid: number | null;
+
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'approved_by_id' })
+  approvedBy: User | null;
+
+  @Column({ name: 'approved_by_id', type: 'uuid', nullable: true })
+  approvedById: string | null;
+
+  @Column({ name: 'approved_at', type: 'timestamp', nullable: true })
+  approvedAt: Date | null;
 
   @Column({ type: 'varchar', length: 64, nullable: true, unique: true })
   barcode: string | null;

@@ -9,6 +9,8 @@
   Query,
   UseGuards,
   ParseUUIDPipe,
+  Res,
+  StreamableFile,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -16,8 +18,14 @@ import {
   ApiResponse,
   ApiBearerAuth,
 } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { EventsService } from './events.service';
-import { CreateEventDto, UpdateEventDto, QueryEventsDto } from './dto';
+import {
+  CreateEventDto,
+  UpdateEventDto,
+  QueryEventsDto,
+  PayEventDto,
+} from './dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -64,6 +72,73 @@ export class EventsController {
   @ApiResponse({ status: 200, description: 'Returns user registrations' })
   async getMyRegistrations(@CurrentUser('id') userId: string) {
     return this.eventsService.getMyRegistrations(userId);
+  }
+
+  @Get('registrations/pending-payments')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'List registrations awaiting payment approval (admin)',
+  })
+  @ApiResponse({ status: 200, description: 'Returns AWAITING_APPROVAL list' })
+  async getPendingPayments() {
+    return this.eventsService.getPendingPayments();
+  }
+
+  @Post('registrations/:regId/simulate-raast')
+  @ApiOperation({
+    summary: 'Demo: simulate Raast payment for a registration (owner/admin)',
+  })
+  @ApiResponse({ status: 201, description: 'Payment simulated; awaiting approval' })
+  async simulateRaast(
+    @Param('regId', ParseUUIDPipe) regId: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('role') userRole: UserRole,
+  ) {
+    return this.eventsService.simulateRaast(regId, userId, userRole);
+  }
+
+  @Patch('registrations/:regId/approve-payment')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Approve paid registration (admin)' })
+  @ApiResponse({ status: 200, description: 'Registration confirmed as REGISTERED' })
+  async approvePayment(
+    @Param('regId', ParseUUIDPipe) regId: string,
+    @CurrentUser('id') adminId: string,
+  ) {
+    return this.eventsService.approvePayment(regId, adminId);
+  }
+
+  @Patch('registrations/:regId/reject-payment')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Reject paid registration (admin)' })
+  @ApiResponse({ status: 200, description: 'Registration cancelled; payment FAILED' })
+  async rejectPayment(@Param('regId', ParseUUIDPipe) regId: string) {
+    return this.eventsService.rejectPayment(regId);
+  }
+
+  @Get('registrations/:regId/slip')
+  @ApiOperation({
+    summary: 'Download PDF registration slip (REGISTERED only; owner/admin)',
+  })
+  @ApiResponse({ status: 200, description: 'PDF slip file' })
+  async getSlip(
+    @Param('regId', ParseUUIDPipe) regId: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('role') userRole: UserRole,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { buffer, filename } = await this.eventsService.getSlipPdf(
+      regId,
+      userId,
+      userRole,
+    );
+
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+    });
+
+    return new StreamableFile(buffer);
   }
 
   @Get(':id')
@@ -123,6 +198,19 @@ export class EventsController {
     @CurrentUser('id') userId: string,
   ) {
     return this.eventsService.register(id, userId);
+  }
+
+  @Post(':id/pay')
+  @ApiOperation({
+    summary: 'Submit Raast payment reference for a paid event registration',
+  })
+  @ApiResponse({ status: 201, description: 'Payment submitted; awaiting approval' })
+  async pay(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() payEventDto: PayEventDto,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.eventsService.submitPayment(id, userId, payEventDto);
   }
 
   @Delete(':id/register')

@@ -3,13 +3,9 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   LayoutDashboard,
-  Users,
   Building2,
-  FileText,
-  Brain,
-  BarChart3,
-  Settings,
-  FileSearch,
+  Calendar,
+  CreditCard,
   Search,
   Menu,
   X,
@@ -38,13 +34,9 @@ const adminNavItems = [
   { icon: LayoutDashboard, label: 'Overview', path: '/admin' },
   { icon: ShieldCheck, label: 'Content Review', path: '/admin/review' },
   { icon: Ban, label: 'Spam', path: '/admin/spam' },
-  { icon: Users, label: 'Users', path: '/admin/users' },
-  { icon: Building2, label: 'Departments', path: '/admin/departments' },
-  { icon: FileText, label: 'Facilities', path: '/admin/facilities' },
-  { icon: Brain, label: 'AI Triage', path: '/admin/ai-triage' },
-  { icon: BarChart3, label: 'Analytics', path: '/admin/analytics' },
-  { icon: FileSearch, label: 'Audit Logs', path: '/admin/audit' },
-  { icon: Settings, label: 'Settings', path: '/admin/settings' },
+  { icon: CreditCard, label: 'Event Payments', path: '/admin/event-payments' },
+  { icon: Calendar, label: 'Bookings', path: '/admin/bookings' },
+  { icon: Building2, label: 'Facilities', path: '/admin/facilities' },
 ]
 
 export function AdminLayout({ children }: AdminLayoutProps) {

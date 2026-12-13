@@ -1,6 +1,6 @@
 import { apiClient } from './client'
 import { API_ENDPOINTS } from '@/utils/constants'
-import type { Facility } from '@/types'
+import type { CreateFacilityData, Facility } from '@/types'
 
 export const facilitiesApi = {
   getAll: async (availableOnly = false): Promise<Facility[]> => {
@@ -18,5 +18,10 @@ export const facilitiesApi = {
     )
     const payload = response.data
     return (payload as { data?: Facility }).data ?? (payload as Facility)
+  },
+
+  create: async (data: CreateFacilityData): Promise<Facility> => {
+    const response = await apiClient.post<Facility>(API_ENDPOINTS.FACILITIES, data)
+    return response.data
   },
 }

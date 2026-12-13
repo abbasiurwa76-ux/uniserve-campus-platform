@@ -69,14 +69,27 @@ export interface Facility {
   name: string
   type: string
   capacity: number
-  location: string
+  location?: string
+  building?: string
+  roomNumber?: string
   description?: string
-  amenities?: string[]
+  amenities?: string[] | string
   isAvailable: boolean
-  managedByDepartmentId: string
+  managedByDepartmentId?: string
   department?: Department
   createdAt: string
   updatedAt: string
+}
+
+export interface CreateFacilityData {
+  name: string
+  type: string
+  building?: string
+  roomNumber?: string
+  capacity?: number
+  description?: string
+  amenities?: string
+  isAvailable?: boolean
 }
 
 // ==================== Complaint Types ====================
@@ -405,6 +418,15 @@ export interface TeacherRatingSummary {
 
 // ==================== Campus Events ====================
 
+export type PaymentStatus = 'NOT_REQUIRED' | 'PENDING' | 'PAID' | 'FAILED'
+
+export type EventRegistrationStatus =
+  | 'REGISTERED'
+  | 'WAITLISTED'
+  | 'CANCELLED'
+  | 'PAYMENT_PENDING'
+  | 'AWAITING_APPROVAL'
+
 export interface CampusEvent {
   id: string
   title: string
@@ -416,6 +438,9 @@ export interface CampusEvent {
   endTime: string
   capacity: number
   status: string
+  isPaid?: boolean
+  feeAmount?: number | string
+  raastMerchantId?: string | null
   createdById: string
   createdBy?: User
   registrationCount?: number
@@ -434,6 +459,9 @@ export interface CreateEventData {
   endTime: string
   capacity: number
   status?: string
+  isPaid?: boolean
+  feeAmount?: number
+  raastMerchantId?: string
 }
 
 export interface EventFilters extends PaginationParams {
@@ -447,11 +475,21 @@ export interface EventRegistration {
   id: string
   eventId: string
   userId: string
-  status: string
+  status: EventRegistrationStatus | string
+  paymentStatus?: PaymentStatus | string
+  raastReference?: string | null
+  paidAt?: string | null
+  amountPaid?: number | string | null
+  approvedById?: string | null
+  approvedAt?: string | null
   barcode?: string | null
   event?: CampusEvent
   user?: User
   createdAt: string
+}
+
+export interface PayEventData {
+  raastReference: string
 }
 
 // ==================== Maintenance ====================
