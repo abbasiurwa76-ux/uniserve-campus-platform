@@ -1,0 +1,168 @@
+/**
+ * Application-wide constants and configuration values
+ */
+
+export const APP_NAME = import.meta.env.VITE_APP_NAME || 'UniServe'
+export const APP_TAGLINE = import.meta.env.VITE_APP_TAGLINE || 'Smart University Campus Services'
+export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000'
+export const WS_URL = import.meta.env.VITE_WS_URL || 'http://localhost:3000'
+export const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true'
+
+// User roles
+export enum UserRole {
+  STUDENT = 'STUDENT',
+  FACULTY = 'FACULTY',
+  OFFICER = 'OFFICER',
+  ADMIN = 'ADMIN',
+}
+
+// Complaint statuses
+export enum ComplaintStatus {
+  SUBMITTED = 'SUBMITTED',
+  ASSIGNED = 'ASSIGNED',
+  IN_PROGRESS = 'IN_PROGRESS',
+  RESOLVED = 'RESOLVED',
+  CLOSED = 'CLOSED',
+  REJECTED = 'REJECTED',
+  REOPENED = 'REOPENED',
+}
+
+// Booking statuses
+export enum BookingStatus {
+  PENDING = 'PENDING',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+  CANCELLED = 'CANCELLED',
+}
+
+// Priority levels
+export enum Priority {
+  LOW = 'LOW',
+  MEDIUM = 'MEDIUM',
+  HIGH = 'HIGH',
+  URGENT = 'URGENT',
+}
+
+// Status color mapping for badges
+export const STATUS_COLORS: Record<string, string> = {
+  SUBMITTED: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
+  ASSIGNED: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-400',
+  IN_PROGRESS: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
+  RESOLVED: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
+  CLOSED: 'bg-gray-100 text-gray-700 dark:bg-gray-900/30 dark:text-gray-400',
+  REJECTED: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
+  REOPENED: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
+  PENDING: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400',
+  APPROVED: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
+  CANCELLED: 'bg-gray-100 text-gray-700 dark:bg-gray-900/30 dark:text-gray-400',
+}
+
+// Priority color mapping
+export const PRIORITY_COLORS: Record<Priority, string> = {
+  LOW: 'bg-gray-100 text-gray-700 dark:bg-gray-900/30 dark:text-gray-400',
+  MEDIUM: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
+  HIGH: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
+  URGENT: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
+}
+
+// Department list (from backend seed data)
+export const DEPARTMENTS = [
+  'IT Department',
+  'Maintenance',
+  'Administration',
+  'Transport',
+  'Security',
+]
+
+// Pagination defaults
+export const DEFAULT_PAGE_SIZE = 10
+export const PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
+
+// File upload constraints
+export const MAX_FILE_SIZE = 5 * 1024 * 1024 // 5MB
+export const ALLOWED_FILE_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'application/pdf',
+]
+
+// Demo user credentials (only shown when VITE_DEMO_MODE=true)
+export const DEMO_CREDENTIALS = {
+  admin: {
+    email: 'admin@uniserve.edu',
+    password: 'Admin123!',
+    role: 'Admin',
+  },
+  officer: {
+    email: 'officer.it@uniserve.edu',
+    password: 'Officer123!',
+    role: 'Officer (IT)',
+  },
+  student: {
+    email: 'student1@uniserve.edu',
+    password: 'Student123!',
+    role: 'Student',
+  },
+}
+
+// API endpoint paths
+export const API_ENDPOINTS = {
+  AUTH: {
+    REGISTER: '/api/auth/register',
+    LOGIN: '/api/auth/login',
+    REFRESH: '/api/auth/refresh',
+    LOGOUT: '/api/auth/logout',
+    ME: '/api/auth/me',
+  },
+  COMPLAINTS: {
+    BASE: '/api/complaints',
+    BY_ID: (id: string) => `/api/complaints/${id}`,
+    COMMENTS: (id: string) => `/api/complaints/${id}/comments`,
+    STATUS: (id: string) => `/api/complaints/${id}/status`,
+    ASSIGN: (id: string) => `/api/complaints/${id}/assign`,
+    FEEDBACK: (id: string) => `/api/complaints/${id}/feedback`,
+    REOPEN: (id: string) => `/api/complaints/${id}/reopen`,
+    OVERDUE: '/api/complaints/overdue',
+  },
+  BOOKINGS: {
+    BASE: '/api/bookings',
+    BY_ID: (id: string) => `/api/bookings/${id}`,
+    RECURRING: '/api/bookings/recurring',
+    APPROVE: (id: string) => `/api/bookings/${id}/approve`,
+    REJECT: (id: string) => `/api/bookings/${id}/reject`,
+    RESCHEDULE: (id: string) => `/api/bookings/${id}/reschedule`,
+    CALENDAR: '/api/bookings/calendar',
+    AVAILABILITY: '/api/bookings/availability',
+  },
+  AI: {
+    CLASSIFY: '/api/ai/classify',
+    METRICS: '/api/ai/metrics',
+    STATUS: '/api/ai/status',
+  },
+  USERS: '/api/users',
+  DEPARTMENTS: '/api/departments',
+  FACILITIES: '/api/facilities',
+}
+
+// Local storage keys
+export const STORAGE_KEYS = {
+  ACCESS_TOKEN: 'access_token',
+  REFRESH_TOKEN: 'refresh_token',
+  USER: 'user',
+  THEME: 'theme',
+}
+
+// Date/time formats
+export const DATE_FORMAT = 'MMM dd, yyyy'
+export const TIME_FORMAT = 'h:mm a'
+export const DATETIME_FORMAT = 'MMM dd, yyyy h:mm a'
+
+// SLA response/resolution times (in hours)
+export const SLA_TIMES = {
+  URGENT: { response: 1, resolution: 24 },
+  HIGH: { response: 4, resolution: 48 },
+  MEDIUM: { response: 8, resolution: 72 },
+  LOW: { response: 24, resolution: 120 },
+}

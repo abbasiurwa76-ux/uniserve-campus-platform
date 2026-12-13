@@ -1,0 +1,334 @@
+/**
+ * TypeScript type definitions for the entire application
+ * Matching backend entity structures
+ */
+
+import { UserRole, ComplaintStatus, BookingStatus, Priority } from '@/utils/constants'
+
+// ==================== User Types ====================
+
+export interface User {
+  id: string
+  email: string
+  name: string
+  role: UserRole
+  registrationId: string
+  phone?: string
+  avatarUrl?: string
+  isActive: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AuthTokens {
+  accessToken: string
+  refreshToken: string
+}
+
+export interface AuthResponse extends AuthTokens {
+  user: User
+}
+
+export interface LoginCredentials {
+  email: string
+  password: string
+}
+
+export interface RegisterData {
+  name: string
+  email: string
+  password: string
+  confirmPassword?: string
+  registrationId: string
+  phone?: string
+}
+
+// ==================== Department Types ====================
+
+export interface Department {
+  id: string
+  name: string
+  description?: string
+  headOfficerId?: string
+  contactEmail?: string
+  createdAt: string
+  updatedAt: string
+}
+
+// ==================== Facility Types ====================
+
+export interface Facility {
+  id: string
+  name: string
+  type: string
+  capacity: number
+  location: string
+  description?: string
+  amenities?: string[]
+  isAvailable: boolean
+  managedByDepartmentId: string
+  department?: Department
+  createdAt: string
+  updatedAt: string
+}
+
+// ==================== Complaint Types ====================
+
+export interface Complaint {
+  id: string
+  title: string
+  description: string
+  status: ComplaintStatus
+  priority: Priority
+  submittedById: string
+  submittedBy?: User
+  departmentId?: string
+  department?: Department
+  assignedToId?: string
+  assignedTo?: User
+  location?: string
+  attachments?: string[]
+  dueDate?: string
+  isOverdue: boolean
+  studentFeedback?: string
+  studentRating?: number
+  reopenCount: number
+  createdAt: string
+  updatedAt: string
+  resolvedAt?: string
+  closedAt?: string
+  comments?: ComplaintComment[]
+  statusHistory?: ComplaintStatusHistory[]
+}
+
+export interface ComplaintComment {
+  id: string
+  complaintId: string
+  userId: string
+  user?: User
+  text: string
+  isInternal: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ComplaintStatusHistory {
+  id: string
+  complaintId: string
+  status: ComplaintStatus
+  changedById: string
+  changedBy?: User
+  comment?: string
+  createdAt: string
+}
+
+export interface CreateComplaintData {
+  title: string
+  description: string
+  departmentId?: string
+  priority?: Priority
+  location?: string
+  files?: File[]
+}
+
+export interface UpdateComplaintStatusData {
+  status: ComplaintStatus
+  comment?: string
+}
+
+export interface ComplaintFeedbackData {
+  studentFeedback: string
+  studentRating: number
+}
+
+export interface ClassificationResult {
+  department: string
+  confidence: number
+  priority: Priority
+  suggestedDepartmentId?: string
+}
+
+// ==================== Booking Types ====================
+
+export interface Booking {
+  id: string
+  facilityId: string
+  facility?: Facility
+  userId: string
+  user?: User
+  startTime: string
+  endTime: string
+  purpose: string
+  status: BookingStatus
+  isRecurring: boolean
+  parentBookingId?: string
+  recurrencePattern?: string
+  approvedById?: string
+  approvedBy?: User
+  rejectionReason?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateBookingData {
+  facilityId: string
+  startTime: string
+  endTime: string
+  purpose: string
+}
+
+export interface CreateRecurringBookingData extends CreateBookingData {
+  recurrencePattern: 'WEEKLY'
+  occurrences: number
+}
+
+export interface BookingApprovalData {
+  status: 'APPROVED' | 'REJECTED'
+  rejectionReason?: string
+}
+
+export interface AvailabilityQuery {
+  facilityId: string
+  startTime: string
+  endTime: string
+}
+
+export interface AvailabilityResult {
+  available: boolean
+  conflicts: Booking[]
+}
+
+// ==================== AI Types ====================
+
+export interface AIClassificationRequest {
+  title: string
+  description: string
+}
+
+export interface AIMetrics {
+  accuracy: number
+  totalPredictions: number
+  perClassAccuracy: Record<string, number>
+  lastUpdated: string
+}
+
+export interface AIStatus {
+  modelLoaded: boolean
+  vocabularySize: number
+  supportedDepartments: string[]
+}
+
+// ==================== Pagination ====================
+
+export interface PaginationParams {
+  page?: number
+  limit?: number
+  sortBy?: string
+  sortOrder?: 'ASC' | 'DESC'
+}
+
+export interface PaginatedResponse<T> {
+  data: T[]
+  meta: {
+    total: number
+    page: number
+    limit: number
+    totalPages: number
+  }
+}
+
+// ==================== Filter Types ====================
+
+export interface ComplaintFilters extends PaginationParams {
+  status?: ComplaintStatus
+  priority?: Priority
+  departmentId?: string
+  assignedToId?: string
+  submittedById?: string
+  isOverdue?: boolean
+  search?: string
+}
+
+export interface BookingFilters extends PaginationParams {
+  status?: BookingStatus
+  facilityId?: string
+  userId?: string
+  startDate?: string
+  endDate?: string
+}
+
+// ==================== API Response Types ====================
+
+export interface ApiError {
+  message: string
+  statusCode: number
+  error?: string
+  details?: any
+}
+
+export interface ApiSuccess<T = any> {
+  success: true
+  data: T
+  message?: string
+}
+
+// ==================== Form State ====================
+
+export interface FormError {
+  field: string
+  message: string
+}
+
+export interface FormState<T> {
+  data: T
+  errors: FormError[]
+  isSubmitting: boolean
+  isValid: boolean
+}
+
+// ==================== Notification ====================
+
+export interface Notification {
+  id: string
+  userId: string
+  title: string
+  message: string
+  type: 'info' | 'success' | 'warning' | 'error'
+  read: boolean
+  actionUrl?: string
+  createdAt: string
+}
+
+// ==================== Dashboard Stats ====================
+
+export interface DashboardStats {
+  totalComplaints: number
+  activeComplaints: number
+  resolvedComplaints: number
+  overdueComplaints: number
+  totalBookings: number
+  pendingBookings: number
+  complaintsByStatus: Record<ComplaintStatus, number>
+  complaintsByPriority: Record<Priority, number>
+  complaintsByDepartment: Record<string, number>
+  recentComplaints: Complaint[]
+  recentBookings: Booking[]
+}
+
+// ==================== Calendar Event ====================
+
+export interface CalendarEvent {
+  id: string
+  title: string
+  start: string
+  end: string
+  resourceId?: string
+  extendedProps?: {
+    booking?: Booking
+    status?: BookingStatus
+  }
+}
+
+// ==================== Theme ====================
+
+export type Theme = 'light' | 'dark' | 'system'

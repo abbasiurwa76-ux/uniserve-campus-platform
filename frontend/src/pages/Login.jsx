@@ -1,70 +1,26 @@
-import { useState } from 'react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
-import FormField from '../components/FormField'
-import { useAuth } from '../context/AuthContext'
-import { useToast } from '../context/ToastContext'
-import { useForm } from '../hooks/useForm'
-import { DEMO_ACCOUNTS } from '../services/mockData'
-import { checkEmail } from '../utils/validators'
-import { homePathForRole } from '../utils/roles'
-
-const validate = (v) => ({
-  email: checkEmail(v.email),
-  password: v.password ? '' : 'Password is required.',
-})
-
-export default function Login() {
-  const { user, login } = useAuth()
-  const { showToast } = useToast()
-  const navigate = useNavigate()
-  const [serverError, setServerError] = useState('')
-  const { values, getError, handleChange, handleBlur, handleSubmit } = useForm({ email: '', password: '' }, validate)
-
-  if (user) return <Navigate to={homePathForRole(user.role)} replace />
-
-  const signIn = (email, password) => {
-    const result = login(email, password)
-    if (!result.ok) {
-      setServerError(result.error)
-      showToast(result.error, 'error')
-      return
-    }
-    showToast(`Welcome back, ${result.user.name}!`)
-    navigate(homePathForRole(result.user.role))
-  }
-
-  return (
-    <main className="login-page">
-      <section className="card card-wide">
-        <h1>Sign in to UniServe</h1>
-        <p className="card-subtitle">Submit complaints, book facilities and follow campus updates.</p>
-
-        {serverError && <div className="alert alert-error" role="alert">{serverError}</div>}
-
-        <form
-          className="form"
-          onSubmit={handleSubmit(({ email, password }) => signIn(email, password), () => showToast('Please fix the highlighted fields.', 'error'))}
-          noValidate
-        >
-          <FormField label="Email" name="email" type="email" required placeholder="name@university.edu" value={values.email} onChange={handleChange} onBlur={handleBlur} error={getError('email')} />
-          <FormField label="Password" name="password" type="password" required value={values.password} onChange={handleChange} onBlur={handleBlur} error={getError('password')} />
-          <button type="submit" className="btn btn-block">Sign in</button>
-        </form>
-        <p className="card-footer">New here? <Link to="/register">Create an account</Link></p>
-      </section>
-
-      <section className="card card-wide demo-card">
-        <h2>Try a demo account</h2>
-        <p className="card-subtitle">One click signs you in. Each role has different tools.</p>
-        <div className="demo-grid">
-          {DEMO_ACCOUNTS.map((a) => (
-            <button key={a.email} className="demo-btn" onClick={() => signIn(a.email, a.password)}>
-              <strong>{a.label}</strong>
-              <span>{a.text}</span>
-            </button>
-          ))}
-        </div>
-      </section>
-    </main>
-  )
-}
+import {useState} from 'react'
+import {useApp,USERS} from '../store'
+const KEY='uniserve-accounts',MAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/,PW=/^(?=.*[A-Za-z])(?=.*\d).{8,}$/
+const E={'Ali Raza':'ali@uni.edu','Dr. Sana':'sana@uni.edu','Officer Khan':'khan@uni.edu',Admin:'admin@uni.edu'}
+const load=()=>{try{const a=JSON.parse(localStorage.getItem(KEY));if(a)return a}catch{}return USERS.map(u=>({...u,email:E[u.name],password:'Uniserve1'}))}
+export default function Login(){
+const {login}=useApp(),[reg,setReg]=useState(false),[show,setShow]=useState(false),[err,setErr]=useState({})
+const [f,setF]=useState({name:'',email:'',password:'',confirm:'',role:'student'}),set=k=>e=>setF({...f,[k]:e.target.value})
+const submit=e=>{e.preventDefault();const x={},acc=load(),mail=f.email.trim().toLowerCase()
+if(reg&&f.name.trim().length<3)x.name='Enter your full name (3+ characters).'
+if(!MAIL.test(mail))x.email='Enter a valid email like name@uni.edu.'
+if(!PW.test(f.password))x.password='Use 8+ characters with at least one letter and one number.'
+if(reg&&f.confirm!==f.password)x.confirm='Passwords do not match.'
+if(!x.email&&reg&&acc.some(a=>a.email===mail))x.email='An account with this email already exists.'
+if(!Object.keys(x).length&&!reg){const u=acc.find(a=>a.email===mail&&a.password===f.password);if(!u)x.form='Wrong email or password.';else return login({name:u.name,role:u.role})}
+setErr(x);if(Object.keys(x).length)return
+const u={name:f.name.trim(),role:f.role,email:mail,password:f.password};localStorage.setItem(KEY,JSON.stringify([...acc,u]));login({name:u.name,role:u.role})}
+const F=(k,l,t='text')=><label>{l}<input type={t==='password'&&show?'text':t} value={f[k]} onChange={set(k)}/>{err[k]&&<span className="err">{err[k]}</span>}</label>
+return <main className="login"><form className="panel form" onSubmit={submit} noValidate><h1>UniServe</h1>
+<div className="row"><button type="button" className={reg?'':'pri'} onClick={()=>{setReg(false);setErr({})}}>Sign in</button><button type="button" className={reg?'pri':''} onClick={()=>{setReg(true);setErr({})}}>Register</button></div>
+{reg&&F('name','Full name')}{F('email','Email')}{F('password','Password','password')}{reg&&F('confirm','Confirm password','password')}
+{reg&&<label>I am a<select value={f.role} onChange={set('role')}><option value="student">Student</option><option value="staff">Faculty / staff</option></select></label>}
+<label className="row"><input type="checkbox" checked={show} onChange={e=>setShow(e.target.checked)}/>Show password</label>
+{err.form&&<span className="err">{err.form}</span>}
+<button className="pri">{reg?'Create account':'Sign in'}</button>
+<p className="hint">Demo: ali@uni.edu, sana@uni.edu, khan@uni.edu or admin@uni.edu, password Uniserve1. Real JWT login arrives with the backend.</p></form></main>}

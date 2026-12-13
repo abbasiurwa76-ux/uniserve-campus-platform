@@ -1,0 +1,180 @@
+erDiagram
+    User ||--o{ Complaint : submits
+    User ||--o{ Complaint : "assigned to"
+    User ||--o{ ComplaintComment : writes
+    User ||--o{ Booking : creates
+    User ||--o{ MaintenanceRequest : "requests"
+    User ||--o{ MaintenanceRequest : "assigned to"
+    User ||--o{ Announcement : creates
+    User ||--o{ Notification : receives
+    User ||--o{ RefreshToken : has
+    User }o--|| Department : "belongs to"
+    
+    Department ||--o{ Complaint : receives
+    
+    Complaint ||--o{ ComplaintComment : has
+    Complaint ||--o{ ComplaintStatusHistory : tracks
+    Complaint ||--o{ Attachment : contains
+    
+    Facility ||--o{ Booking : "booked for"
+    Facility ||--o{ MaintenanceRequest : "needs repair"
+    
+    MaintenanceRequest ||--o{ Attachment : contains
+    
+    User {
+        uuid id PK
+        string name
+        string email UK
+        string registration_id UK
+        string password
+        enum role
+        string avatar_url
+        boolean is_active
+        uuid department_id FK
+        timestamp created_at
+        timestamp updated_at
+    }
+    
+    Department {
+        uuid id PK
+        string name UK
+        text description
+        string email
+        string phone
+        boolean is_active
+        timestamp created_at
+        timestamp updated_at
+    }
+    
+    Complaint {
+        uuid id PK
+        string title
+        text description
+        enum status
+        enum priority
+        uuid submitted_by_id FK
+        uuid department_id FK
+        string predicted_department
+        float ai_confidence
+        uuid assigned_to_id FK
+        timestamp resolved_at
+        timestamp created_at
+        timestamp updated_at
+    }
+    
+    ComplaintComment {
+        uuid id PK
+        uuid complaint_id FK
+        uuid user_id FK
+        text content
+        timestamp created_at
+    }
+    
+    ComplaintStatusHistory {
+        uuid id PK
+        uuid complaint_id FK
+        enum old_status
+        enum new_status
+        uuid changed_by_id FK
+        text notes
+        timestamp changed_at
+    }
+    
+    Facility {
+        uuid id PK
+        string name
+        string type
+        string building
+        string room_number
+        int capacity
+        text description
+        text amenities
+        boolean is_available
+        timestamp created_at
+        timestamp updated_at
+    }
+    
+    Booking {
+        uuid id PK
+        uuid user_id FK
+        uuid facility_id FK
+        timestamp start_time
+        timestamp end_time
+        text purpose
+        enum status
+        uuid approved_by_id
+        text rejection_reason
+        timestamp created_at
+        timestamp updated_at
+    }
+    
+    MaintenanceRequest {
+        uuid id PK
+        string title
+        text description
+        enum status
+        enum priority
+        uuid facility_id FK
+        uuid requester_id FK
+        uuid assigned_to_id FK
+        timestamp completed_at
+        timestamp created_at
+        timestamp updated_at
+    }
+    
+    Announcement {
+        uuid id PK
+        string title
+        text content
+        uuid created_by_id FK
+        enum target_role
+        uuid target_department_id
+        boolean is_active
+        timestamp created_at
+        timestamp updated_at
+    }
+    
+    Notification {
+        uuid id PK
+        uuid user_id FK
+        string title
+        text message
+        string type
+        string related_entity_type
+        uuid related_entity_id
+        boolean is_read
+        timestamp created_at
+    }
+    
+    Attachment {
+        uuid id PK
+        string file_name
+        string file_path
+        string file_type
+        int file_size
+        uuid complaint_id FK
+        uuid maintenance_request_id FK
+        timestamp uploaded_at
+    }
+    
+    AuditLog {
+        uuid id PK
+        uuid user_id
+        string user_email
+        string action
+        string entity
+        uuid entity_id
+        json metadata
+        string ip_address
+        text user_agent
+        timestamp created_at
+    }
+    
+    RefreshToken {
+        uuid id PK
+        text token UK
+        uuid user_id FK
+        timestamp expires_at
+        boolean is_revoked
+        timestamp created_at
+    }

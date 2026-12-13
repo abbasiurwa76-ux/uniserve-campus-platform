@@ -1,0 +1,6 @@
+export enum UserRole {
+  STUDENT = 'STUDENT',
+  FACULTY = 'FACULTY',
+  DEPARTMENT_OFFICER = 'DEPARTMENT_OFFICER',
+  ADMIN = 'ADMIN',
+}
