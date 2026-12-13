@@ -131,6 +131,37 @@ describe('AuthService', () => {
         ConflictException,
       );
     });
+
+    it('should force STUDENT role on public register even if ADMIN requested', async () => {
+      const registerDto = {
+        name: 'Hacker',
+        email: 'hacker@uniserve.edu',
+        password: 'Password123!',
+        role: UserRole.ADMIN,
+      };
+
+      mockUserRepository.findOne.mockResolvedValue(null);
+      mockUserRepository.create.mockImplementation((data) => ({
+        id: '2',
+        ...data,
+      }));
+      mockUserRepository.save.mockImplementation((user) =>
+        Promise.resolve(user),
+      );
+      mockJwtService.sign.mockReturnValue('mock-jwt-token');
+      mockRefreshTokenRepository.create.mockReturnValue({
+        token: 'mock-refresh-token',
+      });
+      mockRefreshTokenRepository.save.mockResolvedValue({
+        token: 'mock-refresh-token',
+      });
+
+      await service.register(registerDto);
+
+      expect(mockUserRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ role: UserRole.STUDENT }),
+      );
+    });
   });
 
   describe('login', () => {

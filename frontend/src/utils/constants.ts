@@ -12,7 +12,7 @@ export const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true'
 export enum UserRole {
   STUDENT = 'STUDENT',
   FACULTY = 'FACULTY',
-  OFFICER = 'OFFICER',
+  DEPARTMENT_OFFICER = 'DEPARTMENT_OFFICER',
   ADMIN = 'ADMIN',
 }
 
@@ -92,17 +92,17 @@ export const ALLOWED_FILE_TYPES = [
 export const DEMO_CREDENTIALS = {
   admin: {
     email: 'admin@uniserve.edu',
-    password: 'Admin123!',
+    password: 'password123',
     role: 'Admin',
   },
   officer: {
-    email: 'officer.it@uniserve.edu',
-    password: 'Officer123!',
+    email: 'ali.khan@uniserve.edu',
+    password: 'password123',
     role: 'Officer (IT)',
   },
   student: {
-    email: 'student1@uniserve.edu',
-    password: 'Student123!',
+    email: 'muhammad.farooq@uniserve.edu',
+    password: 'password123',
     role: 'Student',
   },
 }
@@ -140,6 +140,38 @@ export const API_ENDPOINTS = {
     CLASSIFY: '/api/ai/classify',
     METRICS: '/api/ai/metrics',
     STATUS: '/api/ai/status',
+  },
+  PAST_PAPERS: {
+    BASE: '/api/past-papers',
+    BY_ID: (id: string) => `/api/past-papers/${id}`,
+  },
+  TEACHER_REVIEWS: {
+    BASE: '/api/teacher-reviews',
+    BY_ID: (id: string) => `/api/teacher-reviews/${id}`,
+    SUMMARY: '/api/teacher-reviews/summary',
+  },
+  EVENTS: {
+    BASE: '/api/events',
+    BY_ID: (id: string) => `/api/events/${id}`,
+    MY_REGISTRATIONS: '/api/events/my-registrations',
+    REGISTER: (id: string) => `/api/events/${id}/register`,
+    CANCEL: (id: string) => `/api/events/${id}/cancel`,
+    REGISTRATIONS: (id: string) => `/api/events/${id}/registrations`,
+  },
+  MAINTENANCE: {
+    BASE: '/api/maintenance',
+    BY_ID: (id: string) => `/api/maintenance/${id}`,
+    ASSIGN: (id: string) => `/api/maintenance/${id}/assign`,
+    STATUS: (id: string) => `/api/maintenance/${id}/status`,
+  },
+  ANNOUNCEMENTS: {
+    BASE: '/api/announcements',
+    BY_ID: (id: string) => `/api/announcements/${id}`,
+  },
+  NOTIFICATIONS: {
+    BASE: '/api/notifications',
+    READ: (id: string) => `/api/notifications/${id}/read`,
+    READ_ALL: '/api/notifications/read-all',
   },
   USERS: '/api/users',
   DEPARTMENTS: '/api/departments',

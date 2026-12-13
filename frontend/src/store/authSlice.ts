@@ -1,7 +1,7 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit'
 import { authApi } from '@/api'
 import { STORAGE_KEYS } from '@/utils/constants'
-import type { User, LoginCredentials, RegisterData, AuthResponse } from '@/types'
+import type { User, LoginCredentials, RegisterData } from '@/types'
 
 interface AuthState {
   user: User | null
@@ -59,7 +59,7 @@ export const register = createAsyncThunk(
   }
 )
 
-export const logout = createAsyncThunk('auth/logout', async (_, { rejectWithValue }) => {
+export const logout = createAsyncThunk('auth/logout', async () => {
   try {
     await authApi.logout()
   } catch (error) {

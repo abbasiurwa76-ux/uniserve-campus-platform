@@ -4,7 +4,6 @@ import type {
   Booking,
   CreateBookingData,
   CreateRecurringBookingData,
-  BookingApprovalData,
   BookingFilters,
   PaginatedResponse,
   AvailabilityQuery,

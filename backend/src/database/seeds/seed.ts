@@ -8,16 +8,37 @@ import {
   Complaint,
   Booking,
   MaintenanceRequest,
+  PastPaper,
+  TeacherReview,
+  CampusEvent,
+  EventRegistration,
 } from '../entities';
-import { UserRole, ComplaintStatus, Priority, BookingStatus, MaintenanceStatus } from '../../common/enums';
+import {
+  UserRole,
+  ComplaintStatus,
+  Priority,
+  BookingStatus,
+  MaintenanceStatus,
+  EventStatus,
+  EventRegistrationStatus,
+} from '../../common/enums';
 
 async function seed() {
   try {
     await dataSource.initialize();
     console.log('Data Source initialized for seeding');
 
-    // Clear existing data
-    await dataSource.query('TRUNCATE TABLE users, departments, facilities, complaints, bookings, maintenance_requests CASCADE');
+    // Clear existing data (new campus module tables may not exist pre-migration)
+    try {
+      await dataSource.query(`
+        TRUNCATE TABLE event_registrations, campus_events, teacher_reviews, past_papers CASCADE
+      `);
+    } catch {
+      // Tables not created yet — run migrations first for full seed coverage
+    }
+    await dataSource.query(`
+      TRUNCATE TABLE users, departments, facilities, complaints, bookings, maintenance_requests CASCADE
+    `);
 
     const hashedPassword = await bcrypt.hash('password123', 10);
 
@@ -160,6 +181,164 @@ async function seed() {
     }
     await dataSource.manager.save(MaintenanceRequest, maintenanceRequests);
     console.log(`Created ${maintenanceRequests.length} maintenance requests`);
+
+    // Create Past Papers / Teacher Reviews / Events (requires AddCampusModules migration)
+    const facultyUsers = users.filter((u) => u.role === UserRole.FACULTY);
+    const studentUsers = users.filter((u) => u.role === UserRole.STUDENT);
+
+    try {
+      const pastPapers = await dataSource.manager.save(PastPaper, [
+        {
+          title: 'CS301 Midterm Spring 2025',
+          courseCode: 'CS301',
+          courseName: 'Data Structures',
+          semester: 'Spring',
+          year: 2025,
+          departmentId: departments[0].id,
+          fileUrl: 'https://storage.uniserve.edu/papers/cs301-mid-2025.pdf',
+          uploadedById: facultyUsers[0].id,
+          description: 'Midterm exam with answer key',
+        },
+        {
+          title: 'CS301 Final Fall 2024',
+          courseCode: 'CS301',
+          courseName: 'Data Structures',
+          semester: 'Fall',
+          year: 2024,
+          departmentId: departments[0].id,
+          fileUrl: 'https://storage.uniserve.edu/papers/cs301-final-2024.pdf',
+          uploadedById: facultyUsers[0].id,
+          description: 'Final exam paper',
+        },
+        {
+          title: 'CS401 Quiz 2 Spring 2025',
+          courseCode: 'CS401',
+          courseName: 'Operating Systems',
+          semester: 'Spring',
+          year: 2025,
+          departmentId: departments[0].id,
+          fileUrl: 'https://storage.uniserve.edu/papers/cs401-quiz2-2025.pdf',
+          uploadedById: facultyUsers[1]?.id ?? facultyUsers[0].id,
+        },
+        {
+          title: 'EE201 Midterm Fall 2024',
+          courseCode: 'EE201',
+          courseName: 'Circuit Analysis',
+          semester: 'Fall',
+          year: 2024,
+          fileUrl: 'https://storage.uniserve.edu/papers/ee201-mid-2024.pdf',
+          uploadedById: facultyUsers[1]?.id ?? facultyUsers[0].id,
+          description: 'Includes numerical problems',
+        },
+      ]);
+      console.log(`Created ${pastPapers.length} past papers`);
+
+      const teacherReviews = await dataSource.manager.save(TeacherReview, [
+        {
+          teacherName: 'Dr. Fatima Noor',
+          department: 'Computer Science',
+          courseCode: 'CS301',
+          rating: 5,
+          comment: 'Excellent teaching style and very approachable.',
+          studentId: studentUsers[0].id,
+          isAnonymous: true,
+        },
+        {
+          teacherName: 'Dr. Fatima Noor',
+          department: 'Computer Science',
+          courseCode: 'CS301',
+          rating: 4,
+          comment: 'Clear lectures, tough but fair exams.',
+          studentId: studentUsers[1].id,
+          isAnonymous: true,
+        },
+        {
+          teacherName: 'Prof. Ahmed Raza',
+          department: 'Computer Science',
+          courseCode: 'CS401',
+          rating: 5,
+          comment: 'Great real-world examples in OS concepts.',
+          studentId: studentUsers[2].id,
+          isAnonymous: false,
+        },
+        {
+          teacherName: 'Prof. Ahmed Raza',
+          department: 'Computer Science',
+          courseCode: 'CS401',
+          rating: 3,
+          comment: 'Good content but pace is a bit fast.',
+          studentId: studentUsers[3].id,
+          isAnonymous: true,
+        },
+        {
+          teacherName: 'Dr. Fatima Noor',
+          department: 'Computer Science',
+          rating: 5,
+          comment: 'Helpful office hours every week.',
+          studentId: studentUsers[4].id,
+          isAnonymous: true,
+        },
+      ]);
+      console.log(`Created ${teacherReviews.length} teacher reviews`);
+
+      const events = await dataSource.manager.save(CampusEvent, [
+        {
+          title: 'Tech Career Fair 2026',
+          description: 'Meet recruiters from top tech companies across Pakistan.',
+          location: 'Main Auditorium',
+          startTime: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+          endTime: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000 + 8 * 60 * 60 * 1000),
+          capacity: 200,
+          createdById: facultyUsers[0].id,
+          status: EventStatus.UPCOMING,
+        },
+        {
+          title: 'AI Workshop Series',
+          description: 'Hands-on workshop covering ML fundamentals and campus AI tools.',
+          location: 'Computer Lab 1',
+          startTime: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+          endTime: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000 + 3 * 60 * 60 * 1000),
+          capacity: 40,
+          createdById: facultyUsers[1]?.id ?? facultyUsers[0].id,
+          status: EventStatus.UPCOMING,
+        },
+        {
+          title: 'Orientation Welcome Day',
+          description: 'Welcome session for new students with campus tours.',
+          location: 'Multipurpose Hall',
+          startTime: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
+          endTime: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000 + 5 * 60 * 60 * 1000),
+          capacity: 300,
+          createdById: users[0].id,
+          status: EventStatus.COMPLETED,
+        },
+      ]);
+      console.log(`Created ${events.length} campus events`);
+
+      const eventRegistrations = await dataSource.manager.save(EventRegistration, [
+        {
+          eventId: events[0].id,
+          userId: studentUsers[0].id,
+          status: EventRegistrationStatus.REGISTERED,
+        },
+        {
+          eventId: events[0].id,
+          userId: studentUsers[1].id,
+          status: EventRegistrationStatus.REGISTERED,
+        },
+        {
+          eventId: events[1].id,
+          userId: studentUsers[0].id,
+          status: EventRegistrationStatus.REGISTERED,
+        },
+      ]);
+      console.log(`Created ${eventRegistrations.length} event registrations`);
+    } catch (err) {
+      console.warn(
+        'Skipped past papers / teacher reviews / events seed (run AddCampusModules migration first):',
+        (err as Error).message,
+      );
+    }
 
     console.log('\n✅ Seeding completed successfully!');
     console.log('\nTest Credentials:');

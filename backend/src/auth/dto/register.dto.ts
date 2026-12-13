@@ -21,7 +21,15 @@ export class RegisterDto {
   @MinLength(8)
   password: string;
 
-  @ApiPropertyOptional({ enum: UserRole, default: UserRole.STUDENT })
+  /**
+   * Ignored on public register — always forced to STUDENT.
+   * Only an authenticated ADMIN may set a non-STUDENT role (via admin user APIs).
+   */
+  @ApiPropertyOptional({
+    enum: UserRole,
+    default: UserRole.STUDENT,
+    description: 'Ignored on public register; always STUDENT',
+  })
   @IsOptional()
   @IsEnum(UserRole)
   role?: UserRole;

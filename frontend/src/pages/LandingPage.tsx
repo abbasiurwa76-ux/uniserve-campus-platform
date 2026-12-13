@@ -4,12 +4,6 @@ import { motion, useScroll, useTransform } from 'framer-motion'
 import {
   ArrowRight,
   Sparkles,
-  Shield,
-  Zap,
-  Users,
-  Clock,
-  CheckCircle2,
-  Brain,
   ChevronDown,
   Menu,
   X,

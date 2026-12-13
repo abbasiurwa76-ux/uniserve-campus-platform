@@ -38,7 +38,7 @@ export interface RegisterData {
   name: string
   email: string
   password: string
-  confirmPassword?: string
+  confirmPassword: string
   registrationId: string
   phone?: string
 }
@@ -293,10 +293,183 @@ export interface Notification {
   userId: string
   title: string
   message: string
-  type: 'info' | 'success' | 'warning' | 'error'
-  read: boolean
-  actionUrl?: string
+  type: string
+  isRead: boolean
+  relatedEntityType?: string
+  relatedEntityId?: string
   createdAt: string
+}
+
+// ==================== Past Papers ====================
+
+export interface PastPaper {
+  id: string
+  title: string
+  courseCode: string
+  courseName: string
+  semester: string
+  year: number
+  fileUrl: string
+  description?: string
+  departmentId?: string
+  uploadedById: string
+  uploadedBy?: User
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreatePastPaperData {
+  title: string
+  courseCode: string
+  courseName: string
+  semester: string
+  year: number
+  fileUrl: string
+  departmentId?: string
+  description?: string
+}
+
+export interface PastPaperFilters extends PaginationParams {
+  courseCode?: string
+  semester?: string
+  year?: number
+  search?: string
+}
+
+// ==================== Teacher Reviews ====================
+
+export interface TeacherReview {
+  id: string
+  teacherName: string
+  department: string
+  courseCode?: string
+  rating: number
+  comment: string
+  isAnonymous: boolean
+  studentId: string
+  student?: User
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateTeacherReviewData {
+  teacherName: string
+  department: string
+  courseCode?: string
+  rating: number
+  comment: string
+  isAnonymous?: boolean
+}
+
+export interface TeacherReviewFilters extends PaginationParams {
+  teacherName?: string
+  department?: string
+  courseCode?: string
+  minRating?: number
+}
+
+export interface TeacherRatingSummary {
+  teacherName: string
+  department: string
+  averageRating: number
+  reviewCount: number
+}
+
+// ==================== Campus Events ====================
+
+export interface CampusEvent {
+  id: string
+  title: string
+  description: string
+  location: string
+  startTime: string
+  endTime: string
+  capacity: number
+  status: string
+  createdById: string
+  createdBy?: User
+  registrationCount?: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateEventData {
+  title: string
+  description: string
+  location: string
+  startTime: string
+  endTime: string
+  capacity: number
+  status?: string
+}
+
+export interface EventFilters extends PaginationParams {
+  status?: string
+  search?: string
+}
+
+export interface EventRegistration {
+  id: string
+  eventId: string
+  userId: string
+  status: string
+  event?: CampusEvent
+  user?: User
+  createdAt: string
+}
+
+// ==================== Maintenance ====================
+
+export interface MaintenanceRequest {
+  id: string
+  title: string
+  description: string
+  facilityId: string
+  facility?: Facility
+  priority: Priority
+  status: string
+  requesterId: string
+  requester?: User
+  assignedToId?: string
+  assignedTo?: User
+  completedAt?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateMaintenanceData {
+  title: string
+  description: string
+  facilityId: string
+  priority?: Priority
+}
+
+export interface MaintenanceFilters extends PaginationParams {
+  status?: string
+  priority?: Priority
+  facilityId?: string
+  assignedToId?: string
+}
+
+// ==================== Announcements ====================
+
+export interface Announcement {
+  id: string
+  title: string
+  content: string
+  targetRole?: string
+  targetDepartmentId?: string
+  isActive: boolean
+  createdById: string
+  createdBy?: User
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AnnouncementFilters extends PaginationParams {
+  targetRole?: string
+  targetDepartmentId?: string
+  isActive?: boolean
 }
 
 // ==================== Dashboard Stats ====================

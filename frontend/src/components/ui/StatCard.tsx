@@ -1,4 +1,3 @@
-import { ReactNode } from 'react'
 import { LucideIcon, TrendingUp, TrendingDown } from 'lucide-react'
 import { Card } from './Card'
 import { cn } from '@/lib/cn'

@@ -27,7 +27,7 @@ export class AuthService {
     private readonly configService: ConfigService,
   ) {}
 
-  async register(registerDto: RegisterDto) {
+  async register(registerDto: RegisterDto, requesterRole?: UserRole) {
     const { email, password, name, registrationId, role } = registerDto;
 
     // Check if user exists
@@ -44,6 +44,13 @@ export class AuthService {
       }
     }
 
+    // Public register must always create STUDENT accounts.
+    // Only an authenticated ADMIN may assign a different role.
+    const assignedRole =
+      requesterRole === UserRole.ADMIN && role
+        ? role
+        : UserRole.STUDENT;
+
     // Hash password
     const hashedPassword = await bcrypt.hash(password, 10);
 
@@ -53,7 +60,7 @@ export class AuthService {
       email,
       registrationId,
       password: hashedPassword,
-      role: role || UserRole.STUDENT,
+      role: assignedRole,
     });
 
     await this.userRepository.save(user);
