@@ -8,6 +8,8 @@ export { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
 export { Input } from './Input'
 export { Textarea } from './Textarea'
 export { Select } from './Select'
+export { DateTimePicker } from './DateTimePicker'
+export type { DateTimePickerProps } from './DateTimePicker'
 export { Modal } from './Modal'
 export { ConfirmDialog } from './ConfirmDialog'
 export { EmptyState } from './EmptyState'

@@ -41,7 +41,7 @@ export class PastPaper {
   @Column({ name: 'department_id', type: 'uuid', nullable: true })
   departmentId: string | null;
 
-  @Column({ name: 'file_url', type: 'varchar', length: 500, nullable: true })
+  @Column({ name: 'file_url', type: 'text', nullable: true })
   fileUrl: string | null;
 
   @ManyToOne(() => User, (user) => user.pastPapersUploaded, {

@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Textarea } from '@/components/ui/Textarea'
 import { Select } from '@/components/ui/Select'
+import { DateTimePicker } from '@/components/ui/DateTimePicker'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
 import { Modal } from '@/components/ui/Modal'
@@ -212,21 +213,20 @@ export function BookingsPage() {
                     onChange={(e) => setForm((f) => ({ ...f, facilityId: e.target.value }))}
                   />
                 )}
-                <Input
+                <DateTimePicker
                   id="booking-start"
                   label="Start"
-                  type="datetime-local"
                   required
                   value={form.startTime}
-                  onChange={(e) => setForm((f) => ({ ...f, startTime: e.target.value }))}
+                  onChange={(startTime) => setForm((f) => ({ ...f, startTime }))}
                 />
-                <Input
+                <DateTimePicker
                   id="booking-end"
                   label="End"
-                  type="datetime-local"
                   required
                   value={form.endTime}
-                  onChange={(e) => setForm((f) => ({ ...f, endTime: e.target.value }))}
+                  min={form.startTime || undefined}
+                  onChange={(endTime) => setForm((f) => ({ ...f, endTime }))}
                 />
                 <Textarea
                   id="booking-purpose"

@@ -230,7 +230,12 @@ export class PastPapersService {
         doc.text(`Department: ${paper.department.name}`);
       }
       if (paper.fileUrl) {
-        doc.text(`File URL: ${paper.fileUrl}`);
+        if (paper.fileUrl.startsWith('data:')) {
+          const mime = paper.fileUrl.slice(5, paper.fileUrl.indexOf(';') || 5);
+          doc.text(`Attached file: embedded ${mime || 'media'} (data URL)`);
+        } else {
+          doc.text(`File URL: ${paper.fileUrl}`);
+        }
       }
       doc.moveDown();
       doc.text('Description:');

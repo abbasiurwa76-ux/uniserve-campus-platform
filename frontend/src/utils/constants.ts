@@ -88,13 +88,31 @@ export const PRIORITY_COLORS: Record<Priority, string> = {
   URGENT: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
 }
 
-// Department list (from backend seed data)
+// Department list (from backend seed data — used by complaints / ops)
 export const DEPARTMENTS = [
   'IT Department',
   'Maintenance',
   'Administration',
   'Transport',
   'Security',
+]
+
+// Academic departments (for teacher reviews and related academic flows)
+export const ACADEMIC_DEPARTMENTS = [
+  'Computer Science',
+  'Software Engineering',
+  'Electrical Engineering',
+  'Mechanical Engineering',
+  'Business Administration',
+  'Mathematics',
+  'Physics',
+  'English',
+]
+
+/** Departments selectable when submitting or filtering teacher reviews */
+export const REVIEW_DEPARTMENTS = [
+  ...DEPARTMENTS,
+  ...ACADEMIC_DEPARTMENTS,
 ]
 
 // Pagination defaults
