@@ -1,0 +1,7 @@
+export enum MaintenanceStatus {
+  REPORTED = 'REPORTED',
+  ASSIGNED = 'ASSIGNED',
+  IN_PROGRESS = 'IN_PROGRESS',
+  COMPLETED = 'COMPLETED',
+  CANCELLED = 'CANCELLED',
+}

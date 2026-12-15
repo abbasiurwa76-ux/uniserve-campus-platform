@@ -1,0 +1,62 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: uniserve-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: uniserve
+      POSTGRES_PASSWORD: uniserve_dev_2026
+      POSTGRES_DB: uniserve_db
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - uniserve-network
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: uniserve-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@uniserve.local
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports:
+      - '5050:80'
+    depends_on:
+      - postgres
+    networks:
+      - uniserve-network
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: uniserve-backend
+    restart: unless-stopped
+    ports:
+      - '3000:3000'
+    environment:
+      NODE_ENV: development
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_USERNAME: uniserve
+      DATABASE_PASSWORD: uniserve_dev_2026
+      DATABASE_NAME: uniserve_db
+    depends_on:
+      - postgres
+    volumes:
+      - ./src:/app/src
+      - ./uploads:/app/uploads
+    networks:
+      - uniserve-network
+    command: npm run start:dev
+
+volumes:
+  postgres_data:
+
+networks:
+  uniserve-network:
+    driver: bridge
