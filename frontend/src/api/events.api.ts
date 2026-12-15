@@ -90,6 +90,11 @@ export const eventsApi = {
     triggerBlobDownload(blob, `event-slip-${registrationId.slice(0, 8)}.pdf`)
   },
 
+  getRegistrations: async (eventId: string): Promise<EventRegistration[]> => {
+    const response = await apiClient.get<EventRegistration[]>(API_ENDPOINTS.EVENTS.REGISTRATIONS(eventId))
+    return response.data
+  },
+
   getPendingPayments: async (): Promise<EventRegistration[]> => {
     const response = await apiClient.get<EventRegistration[]>(
       API_ENDPOINTS.EVENTS.PENDING_PAYMENTS

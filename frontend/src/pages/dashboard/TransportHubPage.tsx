@@ -2,7 +2,7 @@ import { FormEvent, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { formatDistanceToNow } from 'date-fns'
-import { ArrowRight, Bus, Car, Clock, MapPin, MessageCircle, Phone, Plus, Search, Users, X } from 'lucide-react'
+import { ArrowRight, Bot, Bus, Car, Check, Clock, MapPin, MessageCircle, Pause, Pencil, Phone, Play, Plus, Search, Users, X } from 'lucide-react'
 import { commuteApi, getErrorMessage, usersApi } from '@/api'
 import { useAppDispatch } from '@/store/hooks'
 import { addToast } from '@/store/uiSlice'
@@ -18,6 +18,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { SkeletonCard } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
 import { VehicleRequestsPanel } from './TransportPage'
+import { BusRouteForm } from '@/features/transport/BusRouteForm'
 
 type Tab = 'buses' | 'rides' | 'vehicle'
 
@@ -71,9 +72,21 @@ export function TransportHubPage() {
 
 // ------------------------------------------------------------------ buses
 
-function BusRoutesPanel() {
+export function BusRoutesPanel() {
+  const dispatch = useAppDispatch()
+  const queryClient = useQueryClient()
   const [q, setQ] = useState('')
+  const [editing, setEditing] = useState<BusRoute | 'new' | null>(null)
   const routes = useQuery({ queryKey: ['commute', 'bus-routes'], queryFn: commuteApi.busRoutes })
+  const isManager = routes.data?.meta.isManager ?? false
+  const toggle = useMutation({
+    mutationFn: (r: BusRoute) => commuteApi.updateRoute(r.id, { isActive: !r.isActive }),
+    onSuccess: (r) => {
+      dispatch(addToast({ type: 'success', message: r.isActive ? `Route ${r.routeNumber} is running again` : `Route ${r.routeNumber} paused` }))
+      queryClient.invalidateQueries({ queryKey: ['commute', 'bus-routes'] })
+    },
+    onError: (e) => dispatch(addToast({ type: 'error', message: getErrorMessage(e) })),
+  })
   const term = q.trim().toLowerCase()
   const list = (routes.data?.data ?? []).filter(
     (r) => !term || r.name.toLowerCase().includes(term) || r.stops.some((s) => s.stop.toLowerCase().includes(term))
@@ -81,7 +94,8 @@ function BusRoutesPanel() {
 
   return (
     <section className="space-y-4" aria-label="University bus routes">
-      <div className="relative max-w-md">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="relative w-full max-w-md">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-tertiary)]" />
         <input
           aria-label="Find a stop"
@@ -90,6 +104,12 @@ function BusRoutesPanel() {
           onChange={(e) => setQ(e.target.value)}
           className="w-full rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] py-2 pl-9 pr-3 text-sm text-[var(--text-primary)]"
         />
+      </div>
+        {isManager && (
+          <Button onClick={() => setEditing('new')}>
+            <Plus className="mr-1 h-4 w-4" /> Add route
+          </Button>
+        )}
       </div>
 
       {routes.isLoading ? (
@@ -105,17 +125,34 @@ function BusRoutesPanel() {
         <ul className="grid gap-4 md:grid-cols-2">
           {list.map((r) => (
             <li key={r.id}>
-              <BusRouteCard route={r} highlight={term} />
+              <BusRouteCard
+                route={r}
+                highlight={term}
+                manage={
+                  isManager ? (
+                    <div className="mt-3 flex gap-2 border-t border-[var(--border-color)] pt-3">
+                      <Button size="sm" variant="secondary" onClick={() => setEditing(r)}>
+                        <Pencil className="mr-1 h-4 w-4" /> Edit
+                      </Button>
+                      <Button size="sm" variant="ghost" loading={toggle.isPending && toggle.variables?.id === r.id} onClick={() => toggle.mutate(r)}>
+                        {r.isActive ? <Pause className="mr-1 h-4 w-4" /> : <Play className="mr-1 h-4 w-4" />}
+                        {r.isActive ? 'Pause route' : 'Resume route'}
+                      </Button>
+                    </div>
+                  ) : null
+                }
+              />
             </li>
           ))}
         </ul>
       )}
       <p className="text-xs text-[var(--text-tertiary)]">Timings are set by the Transport office and can change on exam days and holidays.</p>
+      {editing && <BusRouteForm route={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </section>
   )
 }
 
-function BusRouteCard({ route, highlight }: { route: BusRoute; highlight: string }) {
+function BusRouteCard({ route, highlight, manage }: { route: BusRoute; highlight: string; manage?: React.ReactNode }) {
   return (
     <Card className="h-full p-4">
       <div className="flex items-start justify-between gap-3">
@@ -167,13 +204,14 @@ function BusRouteCard({ route, highlight }: { route: BusRoute; highlight: string
         </a>
       )}
       {route.notes && <p className="mt-2 text-xs text-[var(--text-tertiary)]">{route.notes}</p>}
+      {manage}
     </Card>
   )
 }
 
 // ------------------------------------------------------------------ ride sharing
 
-type RideView = 'OFFER' | 'REQUEST' | 'MINE'
+type RideView = 'OFFER' | 'REQUEST' | 'MINE' | 'REVIEW'
 
 const MOD_LABEL: Record<string, { text: string; variant: 'warning' | 'success' | 'danger' }> = {
   PENDING: { text: 'Under review', variant: 'warning' },
@@ -189,11 +227,15 @@ function RideSharePanel() {
   const [view, setView] = useState<RideView>('OFFER')
   const [area, setArea] = useState('')
   const [posting, setPosting] = useState<RidePostType | null>(null)
+  // The bus-routes response tells us whether this user is Transport staff.
+  const isManager = useQuery({ queryKey: ['commute', 'bus-routes'], queryFn: commuteApi.busRoutes }).data?.meta.isManager ?? false
+  const pending = useQuery({ queryKey: ['commute', 'rides', 'pending'], queryFn: commuteApi.pendingRides, enabled: isManager })
 
   const rides = useQuery({
     queryKey: ['commute', 'rides', view, area.trim()],
     queryFn: () =>
-      view === 'MINE' ? commuteApi.rides({ mine: true }) : commuteApi.rides({ type: view, area: area.trim() || undefined }),
+      view === 'MINE' ? commuteApi.rides({ mine: true }) : commuteApi.rides({ type: view as RidePostType, area: area.trim() || undefined }),
+    enabled: view !== 'REVIEW',
   })
 
   const close = useMutation({
@@ -233,7 +275,13 @@ function RideSharePanel() {
             {label}
           </Button>
         ))}
-        {view !== 'MINE' && (
+        {isManager && (
+          <Button size="sm" variant={view === 'REVIEW' ? 'primary' : 'secondary'} onClick={() => setView('REVIEW')}>
+            To review
+            {!!pending.data?.length && <span className="ml-1.5 rounded-full bg-amber-500 px-1.5 text-xs text-white">{pending.data.length}</span>}
+          </Button>
+        )}
+        {(view === 'OFFER' || view === 'REQUEST') && (
           <input
             aria-label="Filter by area"
             placeholder="Filter by area, e.g. Bahria"
@@ -244,7 +292,9 @@ function RideSharePanel() {
         )}
       </div>
 
-      {rides.isLoading ? (
+      {view === 'REVIEW' ? (
+        <RideReviewList items={pending.data ?? []} loading={pending.isLoading} />
+      ) : rides.isLoading ? (
         <div className="grid gap-4 md:grid-cols-2">
           <SkeletonCard />
           <SkeletonCard />
@@ -463,5 +513,120 @@ function RidePostModal({ type: initialType, onClose, onPosted }: { type: RidePos
         </div>
       </form>
     </Modal>
+  )
+}
+
+// ------------------------------------------------------------------ review (Transport staff)
+
+export function RideReviewList({ items, loading }: { items: RidePost[]; loading: boolean }) {
+  const dispatch = useAppDispatch()
+  const queryClient = useQueryClient()
+  const [rejecting, setRejecting] = useState<RidePost | null>(null)
+  const [reason, setReason] = useState('')
+  const [error, setError] = useState('')
+
+  const review = useMutation({
+    mutationFn: ({ id, decision, reason }: { id: string; decision: 'APPROVE' | 'REJECT'; reason?: string }) =>
+      commuteApi.reviewRide(id, decision, reason),
+    onSuccess: (_, v) => {
+      dispatch(addToast({ type: 'success', message: v.decision === 'APPROVE' ? 'Published on the board. The student was notified.' : 'Rejected. The student was told why.' }))
+      setRejecting(null)
+      queryClient.invalidateQueries({ queryKey: ['commute', 'rides'] })
+      queryClient.invalidateQueries({ queryKey: ['moderation'] })
+    },
+    onError: (e) => dispatch(addToast({ type: 'error', message: getErrorMessage(e) })),
+  })
+
+  const submitReject = (e: FormEvent) => {
+    e.preventDefault()
+    const r = reason.trim()
+    if (r.length < 3) return setError('Tell the student why (at least 3 characters)')
+    if (rejecting) review.mutate({ id: rejecting.id, decision: 'REJECT', reason: r })
+  }
+
+  if (loading)
+    return (
+      <div className="grid gap-4 md:grid-cols-2">
+        <SkeletonCard />
+        <SkeletonCard />
+      </div>
+    )
+  if (!items.length) return <EmptyState icon={Check} title="Nothing to review" description="New ride posts appear here after the AI check." />
+
+  return (
+    <>
+      <ul className="grid gap-4 md:grid-cols-2">
+        {items.map((r) => {
+          const busy = review.isPending && review.variables?.id === r.id
+          return (
+            <li key={r.id}>
+              <Card className="h-full p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant={r.type === 'OFFER' ? 'success' : 'info'}>{r.type === 'OFFER' ? `Offers ${r.seats} seat(s)` : `Needs ${r.seats} seat(s)`}</Badge>
+                  <Badge variant={r.moderationStatus === 'SPAM' ? 'danger' : 'warning'}>
+                    {r.moderationStatus === 'SPAM' ? 'AI: likely spam' : r.moderationStatus === 'AI_APPROVED' ? 'AI: looks fine' : 'Not checked'}
+                  </Badge>
+                </div>
+                <p className="mt-2 flex flex-wrap items-center gap-2 font-semibold text-[var(--text-primary)]">
+                  {r.fromArea} <ArrowRight className="h-4 w-4" /> {r.toArea}
+                </p>
+                <p className="text-sm text-[var(--text-secondary)]">
+                  Goes {to12h(r.departureTime)}
+                  {r.returnTime ? ` · returns ${to12h(r.returnTime)}` : ''} · {r.days}
+                </p>
+                <p className="text-sm text-[var(--text-secondary)]">
+                  {r.postedBy.name} · {r.contactPhone}
+                  {r.vehicle ? ` · ${r.vehicle}` : ''}
+                  {r.costPerMonth != null ? ` · PKR ${r.costPerMonth.toLocaleString()}/month` : ''}
+                </p>
+                {r.notes && <p className="mt-1 text-sm text-[var(--text-tertiary)]">“{r.notes}”</p>}
+                {r.aiReviewNote && (
+                  <p className="mt-2 flex items-center gap-1 text-xs text-[var(--text-tertiary)]">
+                    <Bot className="h-3.5 w-3.5" /> {r.aiReviewNote}
+                  </p>
+                )}
+                <div className="mt-3 flex justify-end gap-2 border-t border-[var(--border-color)] pt-3">
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={busy}
+                    onClick={() => {
+                      setRejecting(r)
+                      setReason('')
+                      setError('')
+                    }}
+                  >
+                    <X className="mr-1 h-4 w-4" /> Reject
+                  </Button>
+                  <Button size="sm" variant="success" loading={busy && review.variables?.decision === 'APPROVE'} disabled={busy} onClick={() => review.mutate({ id: r.id, decision: 'APPROVE' })}>
+                    <Check className="mr-1 h-4 w-4" /> Publish
+                  </Button>
+                </div>
+              </Card>
+            </li>
+          )
+        })}
+      </ul>
+      <Modal open={!!rejecting} onClose={() => setRejecting(null)} title="Reject ride post" size="sm">
+        <form onSubmit={submitReject} className="space-y-3" noValidate>
+          <div className="flex flex-wrap gap-1.5">
+            {['Phone number looks wrong', 'Route or timing is unclear', 'Duplicate post', 'Not a campus commute'].map((p) => (
+              <button key={p} type="button" onClick={() => setReason(p)} className="rounded-full border border-[var(--border-color)] px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:border-brand-primary">
+                {p}
+              </button>
+            ))}
+          </div>
+          <Textarea label="Reason (sent to the student)" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} error={error} />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setRejecting(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="danger" loading={review.isPending}>
+              Reject
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </>
   )
 }

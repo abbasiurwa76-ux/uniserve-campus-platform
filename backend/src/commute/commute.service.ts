@@ -166,7 +166,11 @@ export class CommuteService {
       order: { createdAt: 'ASC' },
       take: 100,
     });
-    return posts.map((p) => ({ ...this.present(p, user), aiReviewNote: p.aiReviewNote }));
+    return posts.map((p) => ({
+      ...this.present(p, user),
+      moderationStatus: p.moderationStatus,
+      aiReviewNote: p.aiReviewNote,
+    }));
   }
 
   async review(id: string, dto: ReviewRidePostDto, user: AuthUser) {

@@ -14,6 +14,7 @@ import { SpamPage } from './pages/admin/SpamPage'
 import { EventPaymentsPage } from './pages/admin/EventPaymentsPage'
 import { AdminBookingsPage } from './pages/admin/AdminBookingsPage'
 import { AdminFacilitiesPage } from './pages/admin/AdminFacilitiesPage'
+import { AdminTransportPage } from './pages/admin/AdminTransportPage'
 import { OverviewPage } from './pages/dashboard/OverviewPage'
 import { ComplaintsPage } from './pages/dashboard/ComplaintsPage'
 import { BookingsPage } from './pages/dashboard/BookingsPage'
@@ -89,6 +90,7 @@ function App() {
             <Route path="event-payments" element={<EventPaymentsPage />} />
             <Route path="bookings" element={<AdminBookingsPage />} />
             <Route path="facilities" element={<AdminFacilitiesPage />} />
+            <Route path="transport" element={<AdminTransportPage />} />
           </Route>
 
           {/* Catch all */}

@@ -183,6 +183,11 @@ function Poster({ event, className }: { event: CampusEvent; className?: string }
   )
 }
 
+/** The organiser's own event before an admin has approved it. */
+function underReview(event: CampusEvent) {
+  return !!event.moderationStatus && event.moderationStatus !== 'APPROVED'
+}
+
 function hasEnded(event: CampusEvent) {
   return event.status === 'CANCELLED' || event.status === 'COMPLETED' || new Date(event.endTime) < new Date()
 }
@@ -208,7 +213,9 @@ function EventCard({
           <span className="block text-lg font-bold leading-none">{format(start, 'd')}</span>
         </span>
         <span className="absolute right-3 top-3">
-          {ended ? (
+          {underReview(event) ? (
+            <Badge variant="warning">{event.moderationStatus === 'REJECTED' ? 'Not approved' : 'Under review'}</Badge>
+          ) : ended ? (
             <Badge>{event.status === 'CANCELLED' ? 'Cancelled' : 'Ended'}</Badge>
           ) : (
             <Badge variant={isPaid(event) ? 'warning' : 'success'}>{isPaid(event) ? pkr(fee(event)) : 'Free'}</Badge>
@@ -362,6 +369,12 @@ function EventDetail({
                     ))}
                 </div>
               </>
+            ) : underReview(event) ? (
+              <p className="text-sm text-amber-600">
+                {event.moderationStatus === 'REJECTED'
+                  ? 'An admin did not approve this event, so it is not listed for students.'
+                  : 'Only you can see this event until an admin approves it. Booking opens after approval.'}
+              </p>
             ) : ended ? (
               <p className="text-sm text-[var(--text-tertiary)]">Registration is closed for this event.</p>
             ) : (
@@ -652,7 +665,7 @@ function PaymentStep({
 
 // ---------------------------------------------------------------- create (faculty/admin)
 
-function CreateEventModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function CreateEventModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const dispatch = useAppDispatch()
   const queryClient = useQueryClient()
   const blank = {

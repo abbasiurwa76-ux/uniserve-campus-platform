@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useRef } from 'react'
+import { ReactNode, useEffect, useId, useRef } from 'react'
 import { X } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { cn } from '@/lib/cn'
@@ -33,6 +33,8 @@ export function Modal({
   className,
 }: ModalProps) {
   // Keep the latest onClose without re-registering (re-registering would reorder the stack).
+  const titleId = useId()
+  const descId = useId()
   const onCloseRef = useRef(onClose)
   useEffect(() => {
     onCloseRef.current = onClose
@@ -85,18 +87,22 @@ export function Modal({
                 className
               )}
               onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={title ? titleId : undefined}
+              aria-describedby={description ? descId : undefined}
             >
               {/* Header */}
               {(title || description) && (
                 <div className="flex items-start justify-between p-6 border-b border-[var(--border-color)]">
                   <div>
                     {title && (
-                      <h2 className="text-xl font-semibold text-[var(--text-primary)]">
+                      <h2 id={titleId} className="text-xl font-semibold text-[var(--text-primary)]">
                         {title}
                       </h2>
                     )}
                     {description && (
-                      <p className="text-sm text-[var(--text-secondary)] mt-1">{description}</p>
+                      <p id={descId} className="text-sm text-[var(--text-secondary)] mt-1">{description}</p>
                     )}
                   </div>
                   <button

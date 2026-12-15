@@ -1,5 +1,6 @@
-import { IsString, MinLength, MaxLength, Matches } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { IsOptional, IsString, MinLength, MaxLength, Matches } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Trim } from '../../common/validation/validators';
 
 export class PayEventDto {
   @ApiProperty({
@@ -15,4 +16,14 @@ export class PayEventDto {
     message: 'Raast reference may only contain letters, numbers, hyphens, underscores, and slashes',
   })
   raastReference: string;
+}
+
+export class RejectPaymentDto {
+  @ApiPropertyOptional({ example: 'No matching Raast transaction found' })
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  reason?: string;
 }

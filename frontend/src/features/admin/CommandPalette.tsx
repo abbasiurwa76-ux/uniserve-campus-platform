@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Ban,
   CreditCard,
+  Bus,
 } from 'lucide-react'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { closeCommandPalette } from '@/store/uiSlice'
@@ -22,9 +23,10 @@ const commands = [
       { icon: LayoutDashboard, label: 'Dashboard', path: '/admin', keywords: ['home', 'overview'] },
       { icon: ShieldCheck, label: 'Content Review', path: '/admin/review', keywords: ['moderation', 'approve'] },
       { icon: Ban, label: 'Spam', path: '/admin/spam', keywords: ['flagged'] },
-      { icon: CreditCard, label: 'Event Payments', path: '/admin/event-payments', keywords: ['raast', 'paid'] },
+      { icon: CreditCard, label: 'Events & tickets', path: '/admin/event-payments', keywords: ['raast', 'paid', 'attendees'] },
       { icon: Calendar, label: 'Admin Bookings', path: '/admin/bookings', keywords: ['approve', 'facility'] },
       { icon: Building2, label: 'Facilities', path: '/admin/facilities', keywords: ['rooms', 'labs'] },
+      { icon: Bus, label: 'Transport', path: '/admin/transport', keywords: ['bus', 'route', 'ride', 'carpool'] },
     ],
   },
   {

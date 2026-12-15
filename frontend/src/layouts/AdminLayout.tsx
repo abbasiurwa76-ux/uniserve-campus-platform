@@ -18,6 +18,7 @@ import {
   Ban,
   Users,
   Network,
+  Bus,
 } from 'lucide-react'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { logout } from '@/store/authSlice'
@@ -38,9 +39,10 @@ const adminNavItems = [
   { icon: Network, label: 'Departments', path: '/admin/departments' },
   { icon: ShieldCheck, label: 'Content Review', path: '/admin/review' },
   { icon: Ban, label: 'Spam', path: '/admin/spam' },
-  { icon: CreditCard, label: 'Event Payments', path: '/admin/event-payments' },
+  { icon: CreditCard, label: 'Events & tickets', path: '/admin/event-payments' },
   { icon: Calendar, label: 'Bookings', path: '/admin/bookings' },
   { icon: Building2, label: 'Facilities', path: '/admin/facilities' },
+  { icon: Bus, label: 'Transport', path: '/admin/transport' },
 ]
 
 export function AdminLayout({ children }: AdminLayoutProps) {
