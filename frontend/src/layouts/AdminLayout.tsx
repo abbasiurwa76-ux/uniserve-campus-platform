@@ -16,6 +16,8 @@ import {
   Shield,
   ShieldCheck,
   Ban,
+  Users,
+  Network,
 } from 'lucide-react'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { logout } from '@/store/authSlice'
@@ -32,6 +34,8 @@ interface AdminLayoutProps {
 
 const adminNavItems = [
   { icon: LayoutDashboard, label: 'Overview', path: '/admin' },
+  { icon: Users, label: 'Users', path: '/admin/users' },
+  { icon: Network, label: 'Departments', path: '/admin/departments' },
   { icon: ShieldCheck, label: 'Content Review', path: '/admin/review' },
   { icon: Ban, label: 'Spam', path: '/admin/spam' },
   { icon: CreditCard, label: 'Event Payments', path: '/admin/event-payments' },

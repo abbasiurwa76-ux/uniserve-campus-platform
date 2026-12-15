@@ -9,17 +9,8 @@ import {
   ParseUUIDPipe,
   BadRequestException,
 } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
-  ApiBearerAuth,
-  ApiParam,
-} from '@nestjs/swagger';
-import {
-  ModerationService,
-  ModerationContentType,
-} from './moderation.service';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiParam } from '@nestjs/swagger';
+import { ModerationService, ModerationContentType } from './moderation.service';
 import { RejectModerationDto, QueryModerationDto } from './dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -27,12 +18,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { UserRole } from '../common/enums';
 
-const MODERATION_TYPES = [
-  'past-paper',
-  'teacher-review',
-  'maintenance',
-  'event',
-] as const;
+const MODERATION_TYPES = ['past-paper', 'teacher-review', 'maintenance', 'event'] as const;
 
 @ApiTags('Moderation')
 @Controller('moderation')

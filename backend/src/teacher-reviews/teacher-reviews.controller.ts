@@ -9,12 +9,7 @@ import {
   UseGuards,
   ParseUUIDPipe,
 } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
-  ApiBearerAuth,
-} from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { TeacherReviewsService } from './teacher-reviews.service';
 import { CreateTeacherReviewDto, QueryTeacherReviewsDto } from './dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -28,18 +23,13 @@ import { UserRole } from '../common/enums';
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth()
 export class TeacherReviewsController {
-  constructor(
-    private readonly teacherReviewsService: TeacherReviewsService,
-  ) {}
+  constructor(private readonly teacherReviewsService: TeacherReviewsService) {}
 
   @Post()
   @Roles(UserRole.STUDENT)
   @ApiOperation({ summary: 'Submit a teacher review (moderated)' })
   @ApiResponse({ status: 201, description: 'Review created successfully' })
-  async create(
-    @Body() createDto: CreateTeacherReviewDto,
-    @CurrentUser('id') userId: string,
-  ) {
+  async create(@Body() createDto: CreateTeacherReviewDto, @CurrentUser('id') userId: string) {
     return this.teacherReviewsService.create(createDto, userId);
   }
 

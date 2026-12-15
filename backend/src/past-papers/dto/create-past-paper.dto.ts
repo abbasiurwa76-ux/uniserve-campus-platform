@@ -16,22 +16,21 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 
 @ValidatorConstraint({ name: 'isFileUrlOrDataUrl', async: false })
-export class IsFileUrlOrDataUrlConstraint
-  implements ValidatorConstraintInterface
-{
+export class IsFileUrlOrDataUrlConstraint implements ValidatorConstraintInterface {
   validate(value: unknown): boolean {
     if (value == null || value === '') return true;
     if (typeof value !== 'string') return false;
     if (value.length > 8_000_000) return false;
     return (
-      /^https?:\/\//i.test(value) ||
-      /^data:image\//i.test(value) ||
-      /^data:application\/pdf/i.test(value)
+      // Only raster images and PDFs: SVG (data:image/svg+xml) can carry scripts.
+      /^https?:\/\/[^\s<>"']+$/i.test(value) ||
+      /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(value) ||
+      /^data:application\/pdf;base64,/i.test(value)
     );
   }
 
   defaultMessage(_args: ValidationArguments): string {
-    return 'fileUrl must be an http(s) URL or a data:image / data:application/pdf URL';
+    return 'File must be a PNG, JPG, GIF, WEBP or PDF upload, or an http(s) link';
   }
 }
 

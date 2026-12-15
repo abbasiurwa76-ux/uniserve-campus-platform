@@ -1,9 +1,7 @@
 import { registerAs } from '@nestjs/config';
 
+// No fallback secrets: validation.schema.ts refuses to boot without JWT_SECRET.
 export default registerAs('jwt', () => ({
-  secret: process.env.JWT_SECRET || 'your-super-secret-jwt-key-change-in-production',
+  secret: process.env.JWT_SECRET,
   expiresIn: process.env.JWT_EXPIRATION || '1h',
-  refreshSecret:
-    process.env.JWT_REFRESH_SECRET || 'your-super-secret-refresh-key-change-in-production',
-  refreshExpiresIn: process.env.JWT_REFRESH_EXPIRATION || '7d',
 }));

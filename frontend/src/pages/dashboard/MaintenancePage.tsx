@@ -1,9 +1,11 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { Wrench } from 'lucide-react'
-import { maintenanceApi, facilitiesApi, getErrorMessage } from '@/api'
-import { useAppDispatch } from '@/store/hooks'
+import { maintenanceApi, facilitiesApi, getErrorMessage, usersApi } from '@/api'
+import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { addToast } from '@/store/uiSlice'
-import { Priority, PRIORITY_COLORS, STATUS_COLORS } from '@/utils/constants'
+import { Priority, PRIORITY_COLORS, STATUS_COLORS, UserRole } from '@/utils/constants'
+import { formatEnumValue } from '@/utils/format'
+import type { User } from '@/types'
 import type { Facility, MaintenanceRequest } from '@/types'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -16,8 +18,77 @@ import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 
 const priorityOptions = Object.values(Priority).map((p) => ({ value: p, label: p }))
 
+// Mirrors MAINTENANCE_TRANSITIONS in the backend service.
+const NEXT_STATUS: Record<string, string[]> = {
+  REPORTED: ['CANCELLED'],
+  ASSIGNED: ['IN_PROGRESS', 'CANCELLED'],
+  IN_PROGRESS: ['COMPLETED', 'ASSIGNED'],
+}
+const ASSIGNABLE = ['REPORTED', 'ASSIGNED', 'IN_PROGRESS']
+
+function MaintenanceActions({
+  item,
+  staff,
+  onChanged,
+}: {
+  item: MaintenanceRequest
+  staff: User[]
+  onChanged: () => Promise<void>
+}) {
+  const dispatch = useAppDispatch()
+  const [busy, setBusy] = useState(false)
+  const run = async (fn: () => Promise<unknown>, msg: string) => {
+    setBusy(true)
+    try {
+      await fn()
+      dispatch(addToast({ type: 'success', message: msg }))
+      await onChanged()
+    } catch (error) {
+      dispatch(addToast({ type: 'error', message: getErrorMessage(error) }))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const next = NEXT_STATUS[item.status] ?? []
+  if (!next.length && !ASSIGNABLE.includes(item.status)) return null
+  return (
+    <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-[var(--border-color)] pt-3">
+      {ASSIGNABLE.includes(item.status) && (
+        <Select
+          aria-label="Assign technician"
+          className="w-48"
+          disabled={busy}
+          value=""
+          onChange={(e) => e.target.value && run(() => maintenanceApi.assign(item.id, e.target.value), 'Assigned')}
+          options={[
+            { value: '', label: item.assignedTo ? `Reassign (${item.assignedTo.name})` : 'Assign to…' },
+            ...staff.filter((u) => u.id !== item.assignedToId).map((u) => ({ value: u.id, label: u.name })),
+          ]}
+        />
+      )}
+      {next.map((st) => (
+        <Button
+          key={st}
+          size="sm"
+          variant={st === 'CANCELLED' ? 'ghost' : st === 'COMPLETED' ? 'success' : 'secondary'}
+          disabled={busy || (st === 'ASSIGNED' && !item.assignedToId)}
+          onClick={() => run(() => maintenanceApi.updateStatus(item.id, st), `Marked ${formatEnumValue(st).toLowerCase()}`)}
+        >
+          {st === 'ASSIGNED' ? 'Back to assigned' : formatEnumValue(st)}
+        </Button>
+      ))}
+    </div>
+  )
+}
+
 export function MaintenancePage() {
   const dispatch = useAppDispatch()
+  const user = useAppSelector((s) => s.auth.user)
+  // Only admins and Maintenance department officers run the workflow (enforced by the API too).
+  const canManage =
+    user?.role === UserRole.ADMIN ||
+    (user?.role === UserRole.DEPARTMENT_OFFICER && user?.department?.code === 'MAINTENANCE')
+  const [staff, setStaff] = useState<User[]>([])
   const [items, setItems] = useState<MaintenanceRequest[]>([])
   const [facilities, setFacilities] = useState<Facility[]>([])
   const [loading, setLoading] = useState(true)
@@ -52,6 +123,10 @@ export function MaintenancePage() {
   useEffect(() => {
     load()
   }, [])
+
+  useEffect(() => {
+    if (canManage) usersApi.getStaff(user?.departmentId ?? undefined).then(setStaff).catch(() => setStaff([]))
+  }, [canManage, user?.departmentId])
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -194,10 +269,14 @@ export function MaintenancePage() {
                     </p>
                   </div>
                   <div className="flex gap-2">
-                    <Badge className={STATUS_COLORS[item.status] || ''}>{item.status}</Badge>
-                    <Badge className={PRIORITY_COLORS[item.priority] || ''}>{item.priority}</Badge>
+                    <Badge className={STATUS_COLORS[item.status] || ''}>{formatEnumValue(item.status)}</Badge>
+                    <Badge className={PRIORITY_COLORS[item.priority] || ''}>{formatEnumValue(item.priority)}</Badge>
                   </div>
                 </div>
+                {item.assignedTo && (
+                  <p className="mt-2 text-xs text-[var(--text-tertiary)]">Assigned to {item.assignedTo.name}</p>
+                )}
+                {canManage && <MaintenanceActions item={item} staff={staff} onChanged={load} />}
               </Card>
             </article>
           ))}

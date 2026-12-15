@@ -1,11 +1,11 @@
-﻿import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Complaint } from '../database/entities/complaint.entity';
 import { Department } from '../database/entities/department.entity';
-import { Priority } from '../common/enums';
+import { Priority, DepartmentCode } from '../common/enums';
 
 interface ModelData {
   model_type: string;
@@ -18,6 +18,14 @@ interface ModelData {
   max_features: number;
 }
 
+const CLASS_TO_DEPARTMENT_CODE: Record<string, DepartmentCode> = {
+  'IT Department': DepartmentCode.IT,
+  Maintenance: DepartmentCode.MAINTENANCE,
+  Administration: DepartmentCode.ADMINISTRATION,
+  Transport: DepartmentCode.TRANSPORT,
+  Security: DepartmentCode.SECURITY,
+};
+
 interface ClassificationResult {
   department: string;
   departmentId?: string;
@@ -29,15 +37,99 @@ interface ClassificationResult {
 
 // Simple stopwords list
 const STOP_WORDS = new Set([
-  'i', 'me', 'my', 'myself', 'we', 'our', 'ours', 'ourselves', 'you', 'your', 'yours',
-  'yourself', 'yourselves', 'he', 'him', 'his', 'himself', 'she', 'her', 'hers',
-  'herself', 'it', 'its', 'itself', 'they', 'them', 'their', 'theirs', 'themselves',
-  'what', 'which', 'who', 'whom', 'this', 'that', 'these', 'those', 'am', 'is', 'are',
-  'was', 'were', 'be', 'been', 'being', 'have', 'has', 'had', 'having', 'do', 'does',
-  'did', 'doing', 'a', 'an', 'the', 'and', 'but', 'if', 'or', 'because', 'as', 'until',
-  'while', 'of', 'at', 'by', 'for', 'with', 'about', 'against', 'between', 'into',
-  'through', 'during', 'before', 'after', 'above', 'below', 'to', 'from', 'up', 'down',
-  'in', 'out', 'on', 'off', 'over', 'under', 'again', 'further', 'then', 'once',
+  'i',
+  'me',
+  'my',
+  'myself',
+  'we',
+  'our',
+  'ours',
+  'ourselves',
+  'you',
+  'your',
+  'yours',
+  'yourself',
+  'yourselves',
+  'he',
+  'him',
+  'his',
+  'himself',
+  'she',
+  'her',
+  'hers',
+  'herself',
+  'it',
+  'its',
+  'itself',
+  'they',
+  'them',
+  'their',
+  'theirs',
+  'themselves',
+  'what',
+  'which',
+  'who',
+  'whom',
+  'this',
+  'that',
+  'these',
+  'those',
+  'am',
+  'is',
+  'are',
+  'was',
+  'were',
+  'be',
+  'been',
+  'being',
+  'have',
+  'has',
+  'had',
+  'having',
+  'do',
+  'does',
+  'did',
+  'doing',
+  'a',
+  'an',
+  'the',
+  'and',
+  'but',
+  'if',
+  'or',
+  'because',
+  'as',
+  'until',
+  'while',
+  'of',
+  'at',
+  'by',
+  'for',
+  'with',
+  'about',
+  'against',
+  'between',
+  'into',
+  'through',
+  'during',
+  'before',
+  'after',
+  'above',
+  'below',
+  'to',
+  'from',
+  'up',
+  'down',
+  'in',
+  'out',
+  'on',
+  'off',
+  'over',
+  'under',
+  'again',
+  'further',
+  'then',
+  'once',
 ]);
 
 @Injectable()
@@ -66,7 +158,7 @@ export class AiService implements OnModuleInit {
 
   private async loadModel() {
     const modelPath = path.join(process.cwd(), '..', 'ai', 'model', 'model.json');
-    
+
     if (!fs.existsSync(modelPath)) {
       throw new Error(`Model file not found at ${modelPath}`);
     }
@@ -131,8 +223,13 @@ export class AiService implements OnModuleInit {
       const priority = this.predictPriority(text);
 
       // Find department ID
+      // Model classes are department names; fall back to the stable workflow code
+      // so routing keeps working if an admin renames a department.
       const department = await this.departmentRepository.findOne({
-        where: { name: topPrediction.department },
+        where: [
+          { name: topPrediction.department, isActive: true },
+          { code: CLASS_TO_DEPARTMENT_CODE[topPrediction.department], isActive: true },
+        ],
       });
 
       return {
@@ -160,9 +257,7 @@ export class AiService implements OnModuleInit {
     const tokens = text.split(/\s+/).filter((t) => t.length > 0);
 
     // Remove stopwords and short words
-    const filtered = tokens.filter(
-      (t) => !STOP_WORDS.has(t) && t.length > 2,
-    );
+    const filtered = tokens.filter((t) => !STOP_WORDS.has(t) && t.length > 2);
 
     return filtered.join(' ');
   }
@@ -211,22 +306,8 @@ export class AiService implements OnModuleInit {
   private predictPriority(text: string): Priority {
     const lowerText = text.toLowerCase();
 
-    const urgentKeywords = [
-      'urgent',
-      'emergency',
-      'critical',
-      'asap',
-      'immediately',
-      'dangerous',
-    ];
-    const highKeywords = [
-      'important',
-      'serious',
-      'major',
-      'significant',
-      'broken',
-      'not working',
-    ];
+    const urgentKeywords = ['urgent', 'emergency', 'critical', 'asap', 'immediately', 'dangerous'];
+    const highKeywords = ['important', 'serious', 'major', 'significant', 'broken', 'not working'];
     const lowKeywords = ['minor', 'small', 'could', 'would', 'sometime'];
 
     if (urgentKeywords.some((kw) => lowerText.includes(kw))) {
@@ -318,13 +399,7 @@ export class AiService implements OnModuleInit {
   }
 
   async getModelMetrics() {
-    const metricsPath = path.join(
-      process.cwd(),
-      '..',
-      'ai',
-      'model',
-      'metrics.json',
-    );
+    const metricsPath = path.join(process.cwd(), '..', 'ai', 'model', 'metrics.json');
 
     if (!fs.existsSync(metricsPath)) {
       return null;
@@ -382,10 +457,7 @@ export class AiService implements OnModuleInit {
     if (urlMatches.length >= 2) {
       score += 0.3;
       hits.push('multiple_urls');
-    } else if (
-      /bit\.ly|tinyurl|t\.co|goo\.gl|spam/i.test(text) &&
-      urlMatches.length >= 1
-    ) {
+    } else if (/bit\.ly|tinyurl|t\.co|goo\.gl|spam/i.test(text) && urlMatches.length >= 1) {
       score += 0.2;
       hits.push('suspicious_short_url');
     }
@@ -420,10 +492,7 @@ export class AiService implements OnModuleInit {
     return {
       decision: 'APPROVE',
       score,
-      note:
-        hits.length > 0
-          ? `Low-risk signals: ${hits.join(', ')}`
-          : 'No spam signals detected',
+      note: hits.length > 0 ? `Low-risk signals: ${hits.join(', ')}` : 'No spam signals detected',
     };
   }
 }

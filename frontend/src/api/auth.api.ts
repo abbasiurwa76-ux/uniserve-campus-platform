@@ -27,9 +27,16 @@ export const authApi = {
    * Register a new user
    */
   register: async (data: RegisterData): Promise<AuthResponse> => {
+    // Send only the fields the API accepts (it rejects unknown properties).
+    const payload = {
+      name: data.name.trim(),
+      email: data.email.trim(),
+      password: data.password,
+      ...(data.registrationId?.trim() ? { registrationId: data.registrationId.trim() } : {}),
+    }
     const response = await apiClient.post<AuthResponse>(
       API_ENDPOINTS.AUTH.REGISTER,
-      data
+      payload
     )
     return response.data
   },

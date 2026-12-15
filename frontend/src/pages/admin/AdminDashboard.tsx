@@ -18,6 +18,20 @@ import { StatCard } from '@/components/ui/StatCard'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
+import { AdminAnalytics, useDashboardStats } from '@/pages/dashboard/OverviewPage'
+import { isAdminStats } from '@/api'
+
+function CampusAnalytics() {
+  const stats = useDashboardStats()
+  if (stats.isLoading) return <LoadingSpinner />
+  if (!isAdminStats(stats.data)) return null
+  return (
+    <section className="space-y-4">
+      <h2 className="text-xl font-semibold text-[var(--text-primary)]">Campus analytics</h2>
+      <AdminAnalytics s={stats.data} />
+    </section>
+  )
+}
 
 interface DashboardCounts {
   moderationQueue: number | null
@@ -256,6 +270,7 @@ export function AdminDashboard() {
           </Card>
         </motion.div>
       </div>
+      <CampusAnalytics />
     </div>
   )
 }

@@ -15,3 +15,16 @@ export { announcementsApi } from './announcements.api'
 export { notificationsApi } from './notifications.api'
 export { facilitiesApi } from './facilities.api'
 export { moderationApi } from './moderation.api'
+export {
+  dashboardApi,
+  lostFoundApi,
+  transportApi,
+  usersApi,
+  departmentsApi,
+  complaintWorkflowApi,
+  passwordApi,
+  notificationCountApi,
+  isAdminStats,
+  isDepartmentStats,
+  isPersonalStats,
+} from './campus.api'

@@ -43,10 +43,7 @@ describe('AiService', () => {
 
   describe('classifyComplaint', () => {
     it('should return null if model not loaded', async () => {
-      const result = await service.classifyComplaint(
-        'Test title',
-        'Test description',
-      );
+      const result = await service.classifyComplaint('Test title', 'Test description');
 
       expect(result).toBeNull();
     });
@@ -79,13 +76,7 @@ describe('AiService', () => {
   describe('parity test', () => {
     it('should match Python predictions on test cases', async () => {
       // Load parity test cases
-      const parityPath = path.join(
-        process.cwd(),
-        '..',
-        'ai',
-        'model',
-        'parity_test_cases.json',
-      );
+      const parityPath = path.join(process.cwd(), '..', 'ai', 'model', 'parity_test_cases.json');
 
       if (!fs.existsSync(parityPath)) {
         console.log('⚠️  Parity test cases not found, skipping test');
@@ -120,7 +111,9 @@ describe('AiService', () => {
 
       if (total > 0) {
         const accuracy = matches / total;
-        console.log(`TypeScript/Python parity: ${matches}/${total} (${(accuracy * 100).toFixed(1)}%)`);
+        console.log(
+          `TypeScript/Python parity: ${matches}/${total} (${(accuracy * 100).toFixed(1)}%)`,
+        );
 
         // Should match at least 80% of Python predictions
         expect(accuracy).toBeGreaterThanOrEqual(0.8);

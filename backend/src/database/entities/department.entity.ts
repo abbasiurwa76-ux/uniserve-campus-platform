@@ -17,6 +17,10 @@ export class Department {
   @Column({ length: 100, unique: true })
   name: string;
 
+  /** Stable workflow code (IT, MAINTENANCE, TRANSPORT, SECURITY, ...). */
+  @Column({ type: 'varchar', length: 30, unique: true, nullable: true })
+  code: string | null;
+
   @Column({ type: 'text', nullable: true })
   description: string;
 

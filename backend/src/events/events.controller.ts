@@ -12,20 +12,10 @@
   Res,
   StreamableFile,
 } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
-  ApiBearerAuth,
-} from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { EventsService } from './events.service';
-import {
-  CreateEventDto,
-  UpdateEventDto,
-  QueryEventsDto,
-  PayEventDto,
-} from './dto';
+import { CreateEventDto, UpdateEventDto, QueryEventsDto, PayEventDto } from './dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -40,12 +30,7 @@ export class EventsController {
   constructor(private readonly eventsService: EventsService) {}
 
   @Post()
-  @Roles(
-    UserRole.STUDENT,
-    UserRole.FACULTY,
-    UserRole.DEPARTMENT_OFFICER,
-    UserRole.ADMIN,
-  )
+  @Roles(UserRole.STUDENT, UserRole.FACULTY, UserRole.DEPARTMENT_OFFICER, UserRole.ADMIN)
   @ApiOperation({ summary: 'Create a campus event (moderated for non-admin)' })
   @ApiResponse({ status: 201, description: 'Event created successfully' })
   async create(
@@ -127,11 +112,7 @@ export class EventsController {
     @CurrentUser('role') userRole: UserRole,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { buffer, filename } = await this.eventsService.getSlipPdf(
-      regId,
-      userId,
-      userRole,
-    );
+    const { buffer, filename } = await this.eventsService.getSlipPdf(regId, userId, userRole);
 
     res.set({
       'Content-Type': 'application/pdf',
@@ -193,10 +174,7 @@ export class EventsController {
   @ApiOperation({ summary: 'Register for an event (generates barcode)' })
   @ApiResponse({ status: 201, description: 'Registered successfully' })
   @ApiResponse({ status: 409, description: 'Already registered' })
-  async register(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser('id') userId: string,
-  ) {
+  async register(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') userId: string) {
     return this.eventsService.register(id, userId);
   }
 

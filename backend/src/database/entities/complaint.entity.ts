@@ -30,6 +30,9 @@ export class Complaint {
   @Column({ type: 'text' })
   description: string;
 
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  location: string | null;
+
   @Column({
     type: 'enum',
     enum: ComplaintStatus,
@@ -64,7 +67,10 @@ export class Complaint {
   @Column({ name: 'ai_confidence', type: 'float', nullable: true })
   aiConfidence: number | null;
 
-  @ManyToOne(() => User, (user) => user.complaintsAssigned, { onDelete: 'SET NULL', nullable: true })
+  @ManyToOne(() => User, (user) => user.complaintsAssigned, {
+    onDelete: 'SET NULL',
+    nullable: true,
+  })
   @JoinColumn({ name: 'assigned_to_id' })
   assignedTo: User;
 

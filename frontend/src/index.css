@@ -14,6 +14,10 @@
     --text-secondary: #4b5563;
     --text-tertiary: #6b7280;
     --border-color: #e5e7eb;
+
+    /* Charts: one series hue (blue 600 light / blue 400 dark) + recessive grid */
+    --chart-1: #2563eb;
+    --chart-grid: #e5e7eb;
     
     /* Glassmorphism */
     --glass-bg: rgba(255, 255, 255, 0.7);
@@ -29,6 +33,9 @@
     --text-secondary: #d4d4d8;
     --text-tertiary: #a1a1aa;
     --border-color: #3f3f46;
+
+    --chart-1: #3b82f6;
+    --chart-grid: #27272a;
     
     /* Glassmorphism */
     --glass-bg: rgba(10, 10, 11, 0.7);

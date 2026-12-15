@@ -143,19 +143,10 @@ export function RegisterPage() {
             <Input
               {...register('registrationId')}
               type="text"
-              label="Registration ID"
+              label="Registration ID (optional)"
               placeholder="242751"
               error={errors.registrationId?.message}
-              helperText="6-digit student/staff ID"
-            />
-
-            <Input
-              {...register('phone')}
-              type="tel"
-              label="Phone Number (Optional)"
-              placeholder="+92 300 1234567"
-              error={errors.phone?.message}
-              autoComplete="tel"
+              helperText="Your university ID, 4-20 letters, digits or hyphens"
             />
 
             <div>

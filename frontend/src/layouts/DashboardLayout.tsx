@@ -18,7 +18,12 @@ import {
   Sparkles,
   ChevronLeft,
   ChevronRight,
+  Bus,
+  PackageSearch,
+  UserCircle,
 } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { notificationCountApi } from '@/api'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { logout } from '@/store/authSlice'
 import { toggleSidebar } from '@/store/uiSlice'
@@ -41,8 +46,11 @@ const navItems: NavItem[] = [
   { icon: Star, label: 'Teacher Reviews', path: '/dashboard/teacher-reviews' },
   { icon: PartyPopper, label: 'Events', path: '/dashboard/events' },
   { icon: Wrench, label: 'Maintenance', path: '/dashboard/maintenance' },
+  { icon: Bus, label: 'Transport', path: '/dashboard/transport' },
+  { icon: PackageSearch, label: 'Lost & Found', path: '/dashboard/lost-found' },
   { icon: Megaphone, label: 'Announcements', path: '/dashboard/announcements' },
   { icon: Bell, label: 'Notifications', path: '/dashboard/notifications' },
+  { icon: UserCircle, label: 'Profile', path: '/dashboard/profile' },
   {
     icon: Shield,
     label: 'Admin',
@@ -62,6 +70,13 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const { user } = useAppSelector((state) => state.auth)
   const { sidebarOpen } = useAppSelector((state) => state.ui)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const unread = useQuery({
+    queryKey: ['notifications', 'unread-count'],
+    queryFn: notificationCountApi.unread,
+    refetchInterval: 30_000,
+    enabled: !!user,
+  })
+  const unreadCount = unread.data ?? 0
 
   useEffect(() => {
     setMobileMenuOpen(false)
@@ -268,17 +283,23 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
           <div>
             <p className="text-sm text-[var(--text-tertiary)]">Campus services</p>
             <p className="text-sm font-medium text-[var(--text-primary)]">
-              {user?.name} · {user?.role}
+              {user?.name} · {user?.role?.replace('_', ' ').toLowerCase()}
+              {user?.department?.name && ` · ${user.department.name}`}
             </p>
           </div>
           <div className="flex items-center gap-3">
             <ThemeToggle />
             <Link
               to="/dashboard/notifications"
-              className="p-2 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]"
-              aria-label="Notifications"
+              className="relative p-2 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]"
+              aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'}
             >
               <Bell className="w-5 h-5" />
+              {unreadCount > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold text-white">
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              )}
             </Link>
           </div>
         </header>

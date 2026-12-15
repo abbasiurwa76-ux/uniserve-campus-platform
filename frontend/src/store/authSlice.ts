@@ -1,3 +1,4 @@
+import { getErrorMessage } from '@/api/client'
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit'
 import { authApi } from '@/api'
 import { STORAGE_KEYS } from '@/utils/constants'
@@ -36,7 +37,7 @@ export const login = createAsyncThunk(
       
       return response
     } catch (error: any) {
-      return rejectWithValue(error.response?.data?.message || 'Login failed')
+      return rejectWithValue(getErrorMessage(error) || 'Login failed')
     }
   }
 )
@@ -54,7 +55,7 @@ export const register = createAsyncThunk(
       
       return response
     } catch (error: any) {
-      return rejectWithValue(error.response?.data?.message || 'Registration failed')
+      return rejectWithValue(getErrorMessage(error) || 'Registration failed')
     }
   }
 )
@@ -85,7 +86,7 @@ export const fetchCurrentUser = createAsyncThunk(
       localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN)
       localStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN)
       localStorage.removeItem(STORAGE_KEYS.USER)
-      return rejectWithValue(error.response?.data?.message || 'Failed to fetch user')
+      return rejectWithValue(getErrorMessage(error) || 'Failed to fetch user')
     }
   }
 )

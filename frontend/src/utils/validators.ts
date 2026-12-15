@@ -7,19 +7,28 @@ import { z } from 'zod'
 // Email validation
 export const emailSchema = z.string().email('Invalid email address')
 
-// Password validation (minimum 8 chars, 1 uppercase, 1 lowercase, 1 number, 1 special char)
+// Mirrors the backend rules (backend/src/common/validation/validators.ts):
+// 8-72 characters with an uppercase letter, a lowercase letter and a digit.
 export const passwordSchema = z
   .string()
   .min(8, 'Password must be at least 8 characters')
+  .max(72, 'Password must be at most 72 characters')
   .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
   .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
   .regex(/[0-9]/, 'Password must contain at least one number')
-  .regex(/[^A-Za-z0-9]/, 'Password must contain at least one special character')
 
-// Registration ID validation (6 digits)
+export const nameSchema = z
+  .string()
+  .trim()
+  .min(2, 'Name must be at least 2 characters')
+  .max(100, 'Name must be at most 100 characters')
+  .regex(/^[\p{L}][\p{L} .'-]{1,99}$/u, 'Name can only contain letters, spaces, dots, hyphens and apostrophes')
+
+// Registration ID: 4-20 letters, digits or hyphens (optional)
 export const registrationIdSchema = z
   .string()
-  .regex(/^\d{6}$/, 'Registration ID must be 6 digits')
+  .trim()
+  .regex(/^[A-Za-z0-9-]{4,20}$/, 'Registration ID must be 4-20 letters, digits or hyphens')
 
 // Phone number validation
 export const phoneSchema = z
@@ -71,23 +80,22 @@ export const loginSchema = z.object({
 })
 
 export const registerSchema = z.object({
-  name: z.string().min(2, 'Name must be at least 2 characters'),
-  email: emailSchema,
+  name: nameSchema,
+  email: emailSchema.max(150, 'Email is too long'),
   password: passwordSchema,
-  confirmPassword: z.string(),
-  registrationId: registrationIdSchema,
-  phone: phoneSchema.optional(),
+  confirmPassword: z.string().min(1, 'Please confirm your password'),
+  registrationId: registrationIdSchema.optional().or(z.literal('')),
 }).refine((data) => data.password === data.confirmPassword, {
   message: "Passwords don't match",
   path: ['confirmPassword'],
 })
 
 export const complaintSchema = z.object({
-  title: z.string().min(5, 'Title must be at least 5 characters').max(100, 'Title too long'),
-  description: z.string().min(20, 'Description must be at least 20 characters').max(1000, 'Description too long'),
+  title: z.string().trim().min(5, 'Title must be at least 5 characters').max(200, 'Title too long'),
+  description: z.string().trim().min(20, 'Description must be at least 20 characters').max(5000, 'Description too long'),
   departmentId: z.string().uuid('Invalid department').optional(),
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
-  location: z.string().optional(),
+  location: z.string().max(200, 'Location too long').optional(),
 })
 
 export const bookingSchema = z.object({
@@ -101,7 +109,7 @@ export const bookingSchema = z.object({
 })
 
 export const commentSchema = z.object({
-  text: z.string().min(1, 'Comment cannot be empty').max(500, 'Comment too long'),
+  content: z.string().trim().min(2, 'Comment must be at least 2 characters').max(2000, 'Comment too long'),
   isInternal: z.boolean().optional(),
 })
 

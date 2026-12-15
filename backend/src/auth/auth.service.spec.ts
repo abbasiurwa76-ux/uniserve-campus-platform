@@ -2,289 +2,214 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common';
+import * as bcrypt from 'bcrypt';
+import { createHash } from 'crypto';
 import { AuthService } from './auth.service';
 import { User } from '../database/entities/user.entity';
 import { RefreshToken } from '../database/entities/refresh-token.entity';
 import { UserRole } from '../common/enums';
-import * as bcrypt from 'bcrypt';
+
+const SECRET = 'unit-test-secret-key-at-least-24-chars';
+const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 
 describe('AuthService', () => {
   let service: AuthService;
-  let userRepository: any;
-  let refreshTokenRepository: any;
-  let jwtService: JwtService;
+  let jwt: JwtService;
+  let storedUser: (User & { password: string }) | null;
 
-  const mockUserRepository = {
+  const qb = {
+    addSelect: jest.fn().mockReturnThis(),
+    leftJoinAndSelect: jest.fn().mockReturnThis(),
+    where: jest.fn().mockReturnThis(),
+    getOne: jest.fn(async () => storedUser),
+  };
+
+  const userRepository = {
     findOne: jest.fn(),
-    create: jest.fn(),
-    save: jest.fn(),
+    create: jest.fn((u) => ({ id: 'user-1', isActive: true, ...u })),
+    save: jest.fn(async (u) => u),
     update: jest.fn(),
-    createQueryBuilder: jest.fn(),
+    createQueryBuilder: jest.fn(() => qb),
   };
 
-  const mockRefreshTokenRepository = {
+  const refreshTokenRepository = {
     findOne: jest.fn(),
-    create: jest.fn(),
-    save: jest.fn(),
+    create: jest.fn((t) => t),
+    save: jest.fn(async (t) => t),
     update: jest.fn(),
   };
 
-  const mockJwtService = {
-    sign: jest.fn(),
-  };
-
-  const mockConfigService = {
-    get: jest.fn((key: string, defaultValue?: any) => {
-      const config = {
-        JWT_SECRET: 'test-secret',
-        JWT_ACCESS_EXPIRATION: '15m',
-      };
-      return config[key] || defaultValue;
-    }),
+  const config: Record<string, string> = {
+    JWT_SECRET: SECRET,
+    JWT_EXPIRATION: '1h',
+    'app.corsOrigin': 'http://localhost:5173',
   };
 
   beforeEach(async () => {
+    jest.clearAllMocks();
+    storedUser = null;
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
-        {
-          provide: getRepositoryToken(User),
-          useValue: mockUserRepository,
-        },
-        {
-          provide: getRepositoryToken(RefreshToken),
-          useValue: mockRefreshTokenRepository,
-        },
-        {
-          provide: JwtService,
-          useValue: mockJwtService,
-        },
+        { provide: getRepositoryToken(User), useValue: userRepository },
+        { provide: getRepositoryToken(RefreshToken), useValue: refreshTokenRepository },
+        { provide: JwtService, useValue: new JwtService({ secret: SECRET }) },
         {
           provide: ConfigService,
-          useValue: mockConfigService,
+          useValue: { get: (key: string, def?: string) => config[key] ?? def },
         },
       ],
     }).compile();
 
-    service = module.get<AuthService>(AuthService);
-    userRepository = module.get(getRepositoryToken(User));
-    refreshTokenRepository = module.get(getRepositoryToken(RefreshToken));
-    jwtService = module.get<JwtService>(JwtService);
-
-    jest.clearAllMocks();
-  });
-
-  it('should be defined', () => {
-    expect(service).toBeDefined();
+    service = module.get(AuthService);
+    jwt = module.get(JwtService);
   });
 
   describe('register', () => {
-    it('should successfully register a new user', async () => {
-      const registerDto = {
-        name: 'Test User',
-        email: 'test@uniserve.edu',
-        password: 'Password123!',
-        registrationId: '242751',
-      };
+    it('always creates a STUDENT, hashes the password and returns tokens', async () => {
+      userRepository.findOne.mockResolvedValue(null);
 
-      mockUserRepository.findOne.mockResolvedValue(null);
-      mockUserRepository.create.mockReturnValue({
-        id: '1',
-        ...registerDto,
-        role: UserRole.STUDENT,
-      });
-      mockUserRepository.save.mockResolvedValue({
-        id: '1',
-        ...registerDto,
-        role: UserRole.STUDENT,
-      });
-      mockJwtService.sign.mockReturnValue('mock-jwt-token');
-      mockRefreshTokenRepository.create.mockReturnValue({
-        token: 'mock-refresh-token',
-      });
-      mockRefreshTokenRepository.save.mockResolvedValue({
-        token: 'mock-refresh-token',
+      const result = await service.register({
+        name: 'Test Student',
+        email: 'student@uniserve.edu',
+        password: 'Password123',
+        registrationId: 'AU-2026-001',
       });
 
-      const result = await service.register(registerDto);
-
-      expect(result).toHaveProperty('user');
-      expect(result).toHaveProperty('accessToken');
-      expect(result).toHaveProperty('refreshToken');
-      expect(result.user.email).toBe(registerDto.email);
+      const created = userRepository.create.mock.calls[0][0];
+      expect(created.role).toBe(UserRole.STUDENT);
+      expect(created.password).not.toBe('Password123');
+      expect(await bcrypt.compare('Password123', created.password)).toBe(true);
+      expect(result.accessToken).toBeDefined();
+      expect(result.refreshToken).toHaveLength(128);
+      expect(result.user).not.toHaveProperty('password');
     });
 
-    it('should throw ConflictException if email already exists', async () => {
-      const registerDto = {
-        name: 'Test User',
-        email: 'existing@uniserve.edu',
-        password: 'Password123!',
-      };
-
-      mockUserRepository.findOne.mockResolvedValue({
-        id: '1',
-        email: registerDto.email,
+    it('stores only the SHA-256 hash of the refresh token', async () => {
+      userRepository.findOne.mockResolvedValue(null);
+      const result = await service.register({
+        name: 'Test Student',
+        email: 's2@uniserve.edu',
+        password: 'Password123',
       });
-
-      await expect(service.register(registerDto)).rejects.toThrow(
-        ConflictException,
-      );
+      const saved = refreshTokenRepository.save.mock.calls[0][0];
+      expect(saved.token).toBe(sha256(result.refreshToken));
     });
 
-    it('should force STUDENT role on public register even if ADMIN requested', async () => {
-      const registerDto = {
-        name: 'Hacker',
-        email: 'hacker@uniserve.edu',
-        password: 'Password123!',
-        role: UserRole.ADMIN,
-      };
-
-      mockUserRepository.findOne.mockResolvedValue(null);
-      mockUserRepository.create.mockImplementation((data) => ({
-        id: '2',
-        ...data,
-      }));
-      mockUserRepository.save.mockImplementation((user) =>
-        Promise.resolve(user),
-      );
-      mockJwtService.sign.mockReturnValue('mock-jwt-token');
-      mockRefreshTokenRepository.create.mockReturnValue({
-        token: 'mock-refresh-token',
-      });
-      mockRefreshTokenRepository.save.mockResolvedValue({
-        token: 'mock-refresh-token',
-      });
-
-      await service.register(registerDto);
-
-      expect(mockUserRepository.create).toHaveBeenCalledWith(
-        expect.objectContaining({ role: UserRole.STUDENT }),
-      );
+    it('rejects a duplicate email with 409', async () => {
+      userRepository.findOne.mockResolvedValue({ email: 'dup@uniserve.edu' });
+      await expect(
+        service.register({ name: 'Dup User', email: 'dup@uniserve.edu', password: 'Password123' }),
+      ).rejects.toBeInstanceOf(ConflictException);
     });
   });
 
   describe('login', () => {
-    it('should successfully login with valid credentials', async () => {
-      const loginDto = {
-        email: 'test@uniserve.edu',
-        password: 'Password123!',
-      };
+    it('returns tokens for valid credentials', async () => {
+      storedUser = {
+        id: 'u1',
+        email: 'a@uniserve.edu',
+        role: UserRole.STUDENT,
+        isActive: true,
+        password: await bcrypt.hash('Password123', 4),
+      } as never;
 
-      const hashedPassword = await bcrypt.hash(loginDto.password, 10);
-
-      const mockQueryBuilder = {
-        addSelect: jest.fn().mockReturnThis(),
-        where: jest.fn().mockReturnThis(),
-        getOne: jest.fn().mockResolvedValue({
-          id: '1',
-          email: loginDto.email,
-          password: hashedPassword,
-          isActive: true,
-          role: UserRole.STUDENT,
-        }),
-      };
-
-      mockUserRepository.createQueryBuilder.mockReturnValue(mockQueryBuilder);
-      mockJwtService.sign.mockReturnValue('mock-jwt-token');
-      mockRefreshTokenRepository.create.mockReturnValue({
-        token: 'mock-refresh-token',
-      });
-      mockRefreshTokenRepository.save.mockResolvedValue({
-        token: 'mock-refresh-token',
-      });
-
-      const result = await service.login(loginDto);
-
-      expect(result).toHaveProperty('user');
-      expect(result).toHaveProperty('accessToken');
-      expect(result.user.email).toBe(loginDto.email);
+      const result = await service.login({ email: 'A@uniserve.edu', password: 'Password123' });
+      expect(result.user).not.toHaveProperty('password');
+      expect(jwt.verify(result.accessToken).sub).toBe('u1');
     });
 
-    it('should throw UnauthorizedException with invalid password', async () => {
-      const loginDto = {
-        email: 'test@uniserve.edu',
-        password: 'WrongPassword',
-      };
+    it('gives the same error for unknown email and wrong password', async () => {
+      await expect(
+        service.login({ email: 'nobody@x.edu', password: 'Password123' }),
+      ).rejects.toThrow('Invalid email or password');
 
-      const hashedPassword = await bcrypt.hash('CorrectPassword', 10);
-
-      const mockQueryBuilder = {
-        addSelect: jest.fn().mockReturnThis(),
-        where: jest.fn().mockReturnThis(),
-        getOne: jest.fn().mockResolvedValue({
-          id: '1',
-          email: loginDto.email,
-          password: hashedPassword,
-          isActive: true,
-        }),
-      };
-
-      mockUserRepository.createQueryBuilder.mockReturnValue(mockQueryBuilder);
-
-      await expect(service.login(loginDto)).rejects.toThrow(
-        UnauthorizedException,
+      storedUser = {
+        id: 'u1',
+        isActive: true,
+        password: await bcrypt.hash('Right1234', 4),
+      } as never;
+      await expect(service.login({ email: 'a@x.edu', password: 'Wrong1234' })).rejects.toThrow(
+        'Invalid email or password',
       );
     });
 
-    it('should throw UnauthorizedException with non-existent email', async () => {
-      const loginDto = {
-        email: 'nonexistent@uniserve.edu',
-        password: 'Password123!',
-      };
-
-      const mockQueryBuilder = {
-        addSelect: jest.fn().mockReturnThis(),
-        where: jest.fn().mockReturnThis(),
-        getOne: jest.fn().mockResolvedValue(null),
-      };
-
-      mockUserRepository.createQueryBuilder.mockReturnValue(mockQueryBuilder);
-
-      await expect(service.login(loginDto)).rejects.toThrow(
-        UnauthorizedException,
-      );
+    it('blocks deactivated accounts', async () => {
+      storedUser = {
+        id: 'u1',
+        isActive: false,
+        password: await bcrypt.hash('Password123', 4),
+      } as never;
+      await expect(
+        service.login({ email: 'a@x.edu', password: 'Password123' }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
     });
   });
 
   describe('refreshTokens', () => {
-    it('should generate new tokens with valid refresh token', async () => {
-      const refreshTokenString = 'valid-refresh-token';
-
-      mockRefreshTokenRepository.findOne.mockResolvedValue({
-        token: refreshTokenString,
-        userId: '1',
-        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    it('rotates the token (old one revoked)', async () => {
+      const record = {
+        token: sha256('old'),
         isRevoked: false,
-        user: {
-          id: '1',
-          email: 'test@uniserve.edu',
-          role: UserRole.STUDENT,
-        },
-      });
-      mockJwtService.sign.mockReturnValue('new-access-token');
-      mockRefreshTokenRepository.create.mockReturnValue({
-        token: 'new-refresh-token',
-      });
-      mockRefreshTokenRepository.save.mockResolvedValue({});
+        expiresAt: new Date(Date.now() + 60_000),
+        user: { id: 'u1', role: UserRole.STUDENT, isActive: true },
+      };
+      refreshTokenRepository.findOne.mockResolvedValue(record);
 
-      const result = await service.refreshTokens(refreshTokenString);
-
-      expect(result).toHaveProperty('accessToken');
-      expect(result).toHaveProperty('refreshToken');
+      const result = await service.refreshTokens('old');
+      expect(refreshTokenRepository.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { token: sha256('old'), isRevoked: false } }),
+      );
+      expect(record.isRevoked).toBe(true);
+      expect(result.refreshToken).not.toBe('old');
     });
 
-    it('should throw UnauthorizedException with expired token', async () => {
-      const refreshTokenString = 'expired-refresh-token';
-
-      mockRefreshTokenRepository.findOne.mockResolvedValue({
-        token: refreshTokenString,
-        expiresAt: new Date(Date.now() - 1000), // Expired
-        isRevoked: false,
+    it('rejects expired tokens', async () => {
+      refreshTokenRepository.findOne.mockResolvedValue({
+        expiresAt: new Date(Date.now() - 1000),
+        user: { isActive: true },
       });
+      await expect(service.refreshTokens('x')).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+  });
 
-      await expect(service.refreshTokens(refreshTokenString)).rejects.toThrow(
-        UnauthorizedException,
+  describe('password reset', () => {
+    it('never returns the reset token in the response', async () => {
+      storedUser = { id: 'u1', email: 'a@x.edu', isActive: true, password: 'hash-v1' } as never;
+      const response = await service.requestPasswordReset('a@x.edu');
+      expect(JSON.stringify(response)).not.toMatch(/token|eyJ/i);
+    });
+
+    it('gives the same response for unknown emails', async () => {
+      const unknown = await service.requestPasswordReset('nobody@x.edu');
+      storedUser = { id: 'u1', email: 'a@x.edu', isActive: true, password: 'hash' } as never;
+      const known = await service.requestPasswordReset('a@x.edu');
+      expect(unknown).toEqual(known);
+    });
+
+    it('accepts a valid token once, then it is invalid after the password changes', async () => {
+      storedUser = { id: 'u1', email: 'a@x.edu', isActive: true, password: 'hash-v1' } as never;
+      const token = jwt.sign(
+        { sub: 'u1', purpose: 'password-reset' },
+        { secret: `${SECRET}.hash-v1`, expiresIn: '15m' },
+      );
+
+      await expect(service.resetPassword(token, 'NewPassword1')).resolves.toHaveProperty('message');
+      expect(refreshTokenRepository.update).toHaveBeenCalled(); // sessions revoked
+
+      storedUser = { id: 'u1', email: 'a@x.edu', isActive: true, password: 'hash-v2' } as never;
+      await expect(service.resetPassword(token, 'Another123')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
+    it('rejects a normal access token used as a reset token', async () => {
+      storedUser = { id: 'u1', isActive: true, password: 'hash-v1' } as never;
+      const access = jwt.sign({ sub: 'u1' }, { secret: `${SECRET}.hash-v1` });
+      await expect(service.resetPassword(access, 'NewPassword1')).rejects.toBeInstanceOf(
+        BadRequestException,
       );
     });
   });

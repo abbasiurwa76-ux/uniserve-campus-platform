@@ -6,10 +6,12 @@ import { PaginationDto } from '../../common/dto/pagination.dto';
 export class QueryNotificationsDto extends PaginationDto {
   @ApiPropertyOptional()
   @IsOptional()
-  @Transform(({ value }) => {
-    if (value === 'true') return true;
-    if (value === 'false') return false;
-    return value;
+  // Read the raw query value: implicit conversion would turn 'false' into true.
+  @Transform(({ obj, key }) => {
+    const raw = obj[key];
+    if (raw === 'true' || raw === true) return true;
+    if (raw === 'false' || raw === false) return false;
+    return raw;
   })
   @IsBoolean()
   isRead?: boolean;

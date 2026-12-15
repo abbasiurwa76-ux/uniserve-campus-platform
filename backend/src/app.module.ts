@@ -13,6 +13,10 @@ import { dataSourceOptions } from './database/data-source';
 
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
+import { RolesGuard } from './common/guards/roles.guard';
+import { UsersModule } from './users/users.module';
+import { DepartmentsModule } from './departments/departments.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 import { ComplaintsModule } from './complaints/complaints.module';
 import { BookingsModule } from './bookings/bookings.module';
 import { AiModule } from './ai/ai.module';
@@ -24,60 +28,66 @@ import { PastPapersModule } from './past-papers/past-papers.module';
 import { TeacherReviewsModule } from './teacher-reviews/teacher-reviews.module';
 import { FacilitiesModule } from './facilities/facilities.module';
 import { ModerationModule } from './moderation/moderation.module';
+import { LostFoundModule } from './lost-found/lost-found.module';
+import { TransportModule } from './transport/transport.module';
 
 @Module({
   imports: [
-    // Configuration
     ConfigModule.forRoot({
       isGlobal: true,
       load: [appConfig, databaseConfig, jwtConfig],
       validationSchema,
     }),
 
-    // Database
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       useFactory: () => dataSourceOptions,
     }),
 
-    // Rate limiting
+    // Rate limiting. THROTTLE_TTL is configured in seconds; the throttler expects ms.
     ThrottlerModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => [
         {
-          ttl: config.get('THROTTLE_TTL') || 60000,
-          limit: config.get('THROTTLE_LIMIT') || 10,
+          name: 'default',
+          ttl: Number(config.get('THROTTLE_TTL') ?? 60) * 1000,
+          limit: Number(config.get('THROTTLE_LIMIT') ?? 120),
         },
       ],
     }),
 
-    // Task scheduling (for SLA checks, notifications, etc.)
+    // Scheduled jobs (SLA breach detection)
     ScheduleModule.forRoot(),
 
-    // Feature modules
-    AuthModule,
-    FacilitiesModule,
-    ComplaintsModule,
-    BookingsModule,
-    AiModule,
-    AnnouncementsModule,
-    MaintenanceModule,
+    // Cross-cutting
     NotificationsModule,
+    AiModule,
+
+    // Identity & organisation
+    AuthModule,
+    UsersModule,
+    DepartmentsModule,
+    DashboardModule,
+
+    // Campus services
+    ComplaintsModule,
+    FacilitiesModule,
+    BookingsModule,
+    MaintenanceModule,
     EventsModule,
+    LostFoundModule,
+    TransportModule,
+    AnnouncementsModule,
     PastPapersModule,
     TeacherReviewsModule,
     ModerationModule,
   ],
   providers: [
-    {
-      provide: APP_GUARD,
-      useClass: JwtAuthGuard, // Global JWT authentication
-    },
-    {
-      provide: APP_GUARD,
-      useClass: ThrottlerGuard,
-    },
+    // Order matters: authenticate -> authorise by role -> rate limit.
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
   ],
 })
 export class AppModule {}

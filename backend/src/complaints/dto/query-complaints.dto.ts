@@ -1,7 +1,11 @@
-import { IsOptional, IsEnum, IsUUID, IsString } from 'class-validator';
+import { IsOptional, IsEnum, IsUUID, IsString, MaxLength, IsIn } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { ComplaintStatus, Priority } from '../../common/enums';
 import { PaginationDto } from '../../common/dto/pagination.dto';
+import { Trim } from '../../common/validation/validators';
+
+export const COMPLAINT_SORT_FIELDS = ['createdAt', 'updatedAt', 'priority', 'status'] as const;
 
 export class QueryComplaintsDto extends PaginationDto {
   @ApiPropertyOptional({ enum: ComplaintStatus })
@@ -14,33 +18,30 @@ export class QueryComplaintsDto extends PaginationDto {
   @IsEnum(Priority)
   priority?: Priority;
 
-  @ApiPropertyOptional({ example: 'uuid-of-department' })
+  @ApiPropertyOptional()
   @IsOptional()
-  @IsUUID()
+  @IsUUID('4')
   departmentId?: string;
 
-  @ApiPropertyOptional({ example: 'uuid-of-user' })
+  @ApiPropertyOptional()
   @IsOptional()
-  @IsUUID()
-  submittedById?: string;
-
-  @ApiPropertyOptional({ example: 'uuid-of-officer' })
-  @IsOptional()
-  @IsUUID()
+  @IsUUID('4')
   assignedToId?: string;
+
+  @ApiPropertyOptional({ description: 'Only complaints awaiting manual routing (admin)' })
+  @IsOptional()
+  @Transform(({ obj, key }) => obj[key] === 'true' || obj[key] === true)
+  unrouted?: boolean;
 
   @ApiPropertyOptional({ example: 'wifi' })
   @IsOptional()
+  @Trim()
   @IsString()
+  @MaxLength(100)
   search?: string;
 
-  @ApiPropertyOptional({ example: 'created_at', enum: ['created_at', 'priority', 'status'] })
+  @ApiPropertyOptional({ enum: COMPLAINT_SORT_FIELDS })
   @IsOptional()
-  @IsString()
+  @IsIn(COMPLAINT_SORT_FIELDS as unknown as string[])
   sortBy?: string;
-
-  @ApiPropertyOptional({ example: 'DESC', enum: ['ASC', 'DESC'] })
-  @IsOptional()
-  @IsString()
-  sortOrder?: 'ASC' | 'DESC';
 }

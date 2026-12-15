@@ -1,8 +1,4 @@
-import {
-  Injectable,
-  NotFoundException,
-  ForbiddenException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import PDFDocument from 'pdfkit';
@@ -19,11 +15,7 @@ export class PastPapersService {
     private readonly aiService: AiService,
   ) {}
 
-  async create(
-    dto: CreatePastPaperDto,
-    userId: string,
-    userRole: UserRole,
-  ) {
+  async create(dto: CreatePastPaperDto, userId: string, userRole: UserRole) {
     let moderationStatus = ModerationStatus.PENDING;
     let aiSpamScore: number | null = null;
     let aiReviewNote: string | null = null;
@@ -36,16 +28,11 @@ export class PastPapersService {
       reviewedAt = new Date();
       aiReviewNote = 'Auto-approved (admin upload)';
     } else {
-      const review = await this.aiService.reviewContent(
-        dto.title,
-        dto.description || '',
-      );
+      const review = await this.aiService.reviewContent(dto.title, dto.description || '');
       aiSpamScore = review.score;
       aiReviewNote = review.note;
       moderationStatus =
-        review.decision === 'SPAM'
-          ? ModerationStatus.SPAM
-          : ModerationStatus.AI_APPROVED;
+        review.decision === 'SPAM' ? ModerationStatus.SPAM : ModerationStatus.AI_APPROVED;
     }
 
     const paper = this.pastPaperRepository.create({
@@ -83,10 +70,10 @@ export class PastPapersService {
     if (userRole === UserRole.ADMIN) {
       // no moderation filter
     } else if (userId) {
-      qb.andWhere(
-        '(paper.moderationStatus = :approved OR paper.uploadedById = :userId)',
-        { approved: ModerationStatus.APPROVED, userId },
-      );
+      qb.andWhere('(paper.moderationStatus = :approved OR paper.uploadedById = :userId)', {
+        approved: ModerationStatus.APPROVED,
+        userId,
+      });
     } else {
       qb.andWhere('paper.moderationStatus = :approved', {
         approved: ModerationStatus.APPROVED,
@@ -189,20 +176,14 @@ export class PastPapersService {
     }
 
     if (paper.uploadedById !== userId && userRole !== UserRole.ADMIN) {
-      throw new ForbiddenException(
-        'Only the uploader or an admin can delete this past paper',
-      );
+      throw new ForbiddenException('Only the uploader or an admin can delete this past paper');
     }
 
     await this.pastPaperRepository.remove(paper);
     return { message: 'Past paper deleted successfully' };
   }
 
-  private assertCanView(
-    paper: PastPaper,
-    userId?: string,
-    userRole?: UserRole,
-  ) {
+  private assertCanView(paper: PastPaper, userId?: string, userRole?: UserRole) {
     if (paper.moderationStatus === ModerationStatus.APPROVED) return;
     if (userRole === UserRole.ADMIN) return;
     if (userId && paper.uploadedById === userId) return;

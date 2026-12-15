@@ -55,8 +55,7 @@ export class SlaService {
       for (const complaint of openComplaints) {
         const now = new Date();
         const createdAt = new Date(complaint.createdAt);
-        const hoursSinceCreated =
-          (now.getTime() - createdAt.getTime()) / (1000 * 60 * 60);
+        const hoursSinceCreated = (now.getTime() - createdAt.getTime()) / (1000 * 60 * 60);
 
         const slaPolicy = SLA_POLICIES[complaint.priority] || SLA_POLICIES[Priority.MEDIUM];
 
@@ -123,8 +122,7 @@ export class SlaService {
       },
     });
 
-    const complianceRate =
-      totalComplaints > 0 ? (resolvedWithinSla / totalComplaints) * 100 : 0;
+    const complianceRate = totalComplaints > 0 ? (resolvedWithinSla / totalComplaints) * 100 : 0;
 
     return {
       totalComplaints,

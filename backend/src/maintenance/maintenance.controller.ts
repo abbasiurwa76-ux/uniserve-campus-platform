@@ -1,4 +1,4 @@
-﻿import {
+import {
   Controller,
   Get,
   Post,
@@ -9,12 +9,7 @@
   UseGuards,
   ParseUUIDPipe,
 } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
-  ApiBearerAuth,
-} from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { MaintenanceService } from './maintenance.service';
 import {
   CreateMaintenanceDto,
@@ -27,6 +22,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { UserRole } from '../common/enums';
+import { AuthUser } from '../common/types/auth-user';
 
 @ApiTags('Maintenance')
 @Controller('maintenance')
@@ -60,8 +56,8 @@ export class MaintenanceController {
   @Get(':id')
   @ApiOperation({ summary: 'Get maintenance request by ID' })
   @ApiResponse({ status: 200, description: 'Returns request details' })
-  async findOne(@Param('id', ParseUUIDPipe) id: string) {
-    return this.maintenanceService.findOne(id);
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.maintenanceService.findOne(id, user);
   }
 
   @Patch(':id/assign')
@@ -71,8 +67,9 @@ export class MaintenanceController {
   async assign(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() assignDto: AssignMaintenanceDto,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.maintenanceService.assign(id, assignDto);
+    return this.maintenanceService.assign(id, assignDto, user);
   }
 
   @Patch(':id/status')
@@ -82,7 +79,8 @@ export class MaintenanceController {
   async updateStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() updateDto: UpdateMaintenanceStatusDto,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.maintenanceService.updateStatus(id, updateDto);
+    return this.maintenanceService.updateStatus(id, updateDto, user);
   }
 }

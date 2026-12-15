@@ -12,8 +12,7 @@ export class PayEventDto {
   @MinLength(6, { message: 'Raast reference must be at least 6 characters' })
   @MaxLength(100, { message: 'Raast reference must be at most 100 characters' })
   @Matches(/^[A-Za-z0-9\-_/]+$/, {
-    message:
-      'Raast reference may only contain letters, numbers, hyphens, underscores, and slashes',
+    message: 'Raast reference may only contain letters, numbers, hyphens, underscores, and slashes',
   })
   raastReference: string;
 }
