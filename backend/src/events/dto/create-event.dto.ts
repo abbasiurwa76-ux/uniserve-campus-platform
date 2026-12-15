@@ -10,10 +10,15 @@ import {
   MaxLength,
   Min,
   Max,
+  Matches,
+  IsUrl,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { EventStatus, VenueType } from '../../common/enums';
+import { SAFE_IMAGE_DATA_URL_REGEX } from '../../common/validation/validators';
+
+const POSTER_REGEX = new RegExp(`(${SAFE_IMAGE_DATA_URL_REGEX.source})|(^https://[^\\s]+$)`, 'i');
 
 export class CreateEventDto {
   @ApiProperty({ example: 'Tech Career Fair 2026' })
@@ -100,4 +105,27 @@ export class CreateEventDto {
   @MinLength(3)
   @MaxLength(100)
   raastMerchantId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Poster image as data:image/...;base64 (max ~2MB) or https URL',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2_800_000, { message: 'Poster is too large (max 2 MB)' })
+  @Matches(POSTER_REGEX, {
+    message: 'Poster must be a PNG, JPG, GIF or WEBP image or an https link',
+  })
+  posterUrl?: string | null;
+
+  @ApiPropertyOptional({
+    example: 'https://forms.gle/example',
+    description: 'Registration or info link',
+  })
+  @IsOptional()
+  @IsUrl(
+    { protocols: ['https', 'http'], require_protocol: true },
+    { message: 'Link must be a full URL starting with https://' },
+  )
+  @MaxLength(500)
+  externalLink?: string | null;
 }

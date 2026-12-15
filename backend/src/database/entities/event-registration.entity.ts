@@ -90,6 +90,15 @@ export class EventRegistration {
   @Column({ type: 'varchar', length: 64, nullable: true, unique: true })
   barcode: string | null;
 
+  @Column({ name: 'attendee_name', type: 'varchar', length: 100, nullable: true })
+  attendeeName: string | null;
+
+  @Column({ name: 'attendee_phone', type: 'varchar', length: 20, nullable: true })
+  attendeePhone: string | null;
+
+  @Column({ name: 'ticket_quantity', type: 'int', default: 1 })
+  ticketQuantity: number;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

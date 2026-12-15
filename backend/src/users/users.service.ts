@@ -202,7 +202,15 @@ export class UsersService {
   }
 
   async updateProfile(userId: string, dto: UpdateProfileDto) {
-    await this.userRepository.update({ id: userId }, { name: dto.name });
+    const patch: Partial<User> = {};
+    if (dto.name !== undefined) patch.name = dto.name;
+    if (dto.phone !== undefined) patch.phone = dto.phone || null;
+    if (dto.program !== undefined) patch.program = dto.program || null;
+    if (dto.semester !== undefined) patch.semester = dto.semester ?? null;
+    if (dto.bio !== undefined) patch.bio = dto.bio || null;
+    if (dto.avatarUrl !== undefined) patch.avatarUrl = dto.avatarUrl || (null as unknown as string);
+    if (!Object.keys(patch).length) throw new BadRequestException('Nothing to update');
+    await this.userRepository.update({ id: userId }, patch);
     return this.findOne(userId);
   }
 

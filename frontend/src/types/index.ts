@@ -18,9 +18,12 @@ export interface User {
   id: string
   email: string
   name: string
+  phone?: string | null
+  program?: string | null
+  semester?: number | null
+  bio?: string | null
   role: UserRole
   registrationId?: string | null
-  phone?: string
   avatarUrl?: string
   departmentId?: string | null
   department?: Department | null
@@ -205,6 +208,15 @@ export interface Booking {
   updatedAt: string
 }
 
+export interface DaySlots {
+  date: string
+  openHour: number
+  closeHour: number
+  maxHours: number
+  facility: { id: string; name: string; capacity: number }
+  busy: Array<{ startTime: string; endTime: string; status: BookingStatus }>
+}
+
 export interface CreateBookingData {
   facilityId: string
   startTime: string
@@ -374,6 +386,15 @@ export interface ModerationQueueItem {
   aiReviewNote: string | null
 }
 
+export interface PaperComment {
+  id: string
+  content: string
+  questionRef: string | null
+  createdAt: string
+  author: { id: string; name: string; role?: string }
+  canDelete: boolean
+}
+
 export interface CreatePastPaperData {
   title: string
   courseCode: string
@@ -462,9 +483,19 @@ export interface CampusEvent {
   createdById: string
   createdBy?: User
   registrationCount?: number
+  seatsTaken?: number
+  seatsLeft?: number
+  posterUrl?: string | null
+  externalLink?: string | null
   moderationStatus?: ModerationStatus
   createdAt: string
   updatedAt: string
+}
+
+export interface RegisterEventData {
+  attendeeName: string
+  attendeePhone: string
+  ticketQuantity: number
 }
 
 export interface CreateEventData {
@@ -480,6 +511,8 @@ export interface CreateEventData {
   isPaid?: boolean
   feeAmount?: number
   raastMerchantId?: string
+  posterUrl?: string
+  externalLink?: string
 }
 
 export interface EventFilters extends PaginationParams {
@@ -501,6 +534,9 @@ export interface EventRegistration {
   approvedById?: string | null
   approvedAt?: string | null
   barcode?: string | null
+  attendeeName?: string | null
+  attendeePhone?: string | null
+  ticketQuantity?: number
   event?: CampusEvent
   user?: User
   createdAt: string
@@ -746,3 +782,69 @@ export interface AdminStats {
 }
 
 export type DashboardStats = PersonalStats | DepartmentStats | AdminStats
+
+// ==================== Commute ====================
+
+export interface BusStop {
+  stop: string
+  time: string
+}
+
+export interface BusRoute {
+  id: string
+  routeNumber: string
+  name: string
+  stops: BusStop[]
+  returnDeparture: string
+  operatingDays: string
+  vehicleNumber: string | null
+  seats: number
+  farePerMonth: number
+  contactPhone: string | null
+  notes: string | null
+  isActive: boolean
+}
+
+export type BusRouteInput = Omit<BusRoute, 'id' | 'isActive' | 'vehicleNumber' | 'contactPhone' | 'notes'> & {
+  vehicleNumber?: string
+  contactPhone?: string
+  notes?: string
+}
+
+export type RidePostType = 'OFFER' | 'REQUEST'
+
+export interface RidePost {
+  id: string
+  type: RidePostType
+  fromArea: string
+  toArea: string
+  departureTime: string
+  returnTime: string | null
+  days: string
+  seats: number
+  contactPhone: string
+  vehicle: string | null
+  costPerMonth: number | null
+  notes: string | null
+  isActive: boolean
+  createdAt: string
+  postedBy: { id: string; name: string }
+  isOwner: boolean
+  moderationStatus?: string
+  rejectionReason?: string | null
+  aiReviewNote?: string | null
+}
+
+export interface RidePostInput {
+  type: RidePostType
+  fromArea: string
+  toArea: string
+  departureTime: string
+  returnTime?: string
+  days: string
+  seats: number
+  contactPhone: string
+  vehicle?: string
+  costPerMonth?: number
+  notes?: string
+}

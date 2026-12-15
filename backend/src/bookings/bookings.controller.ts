@@ -85,6 +85,15 @@ export class BookingsController {
     return this.bookingsService.getCalendar(facilityId, startDate, endDate, userId, userRole);
   }
 
+  @Get('day-slots')
+  @ApiOperation({ summary: 'Busy time ranges for a facility on one day (no personal data)' })
+  async daySlots(
+    @Query('facilityId', ParseUUIDPipe) facilityId: string,
+    @Query('date') date: string,
+  ) {
+    return this.bookingsService.getDaySlots(facilityId, date);
+  }
+
   @Get('availability')
   @ApiOperation({ summary: 'Check facility availability' })
   @ApiResponse({

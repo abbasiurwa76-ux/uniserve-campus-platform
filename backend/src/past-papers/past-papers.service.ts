@@ -3,15 +3,27 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import PDFDocument from 'pdfkit';
 import { PastPaper } from '../database/entities/past-paper.entity';
+import { PastPaperComment } from '../database/entities/past-paper-comment.entity';
 import { UserRole, ModerationStatus } from '../common/enums';
-import { CreatePastPaperDto, QueryPastPapersDto } from './dto';
+import { CreatePaperCommentDto, CreatePastPaperDto, QueryPastPapersDto } from './dto';
 import { AiService } from '../ai/ai.service';
+
+const MIME_EXTENSIONS: Record<string, string> = {
+  'application/pdf': 'pdf',
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+};
 
 @Injectable()
 export class PastPapersService {
   constructor(
     @InjectRepository(PastPaper)
     private readonly pastPaperRepository: Repository<PastPaper>,
+    @InjectRepository(PastPaperComment)
+    private readonly commentRepository: Repository<PastPaperComment>,
     private readonly aiService: AiService,
   ) {}
 
@@ -135,37 +147,95 @@ export class PastPapersService {
     return paper;
   }
 
-  async downloadPdf(
+  /**
+   * Returns the uploaded file itself (image or PDF). Papers saved as an external
+   * link, or without a file, fall back to a generated summary PDF.
+   */
+  async downloadFile(
     id: string,
     userId: string,
     userRole: UserRole,
-  ): Promise<{ buffer: Buffer; filename: string; fileUrl?: string | null }> {
+  ): Promise<{ buffer: Buffer; filename: string; mime: string }> {
     const paper = await this.pastPaperRepository.findOne({
       where: { id },
       relations: { uploadedBy: true, department: true },
     });
+    if (!paper) throw new NotFoundException('Past paper not found');
+    this.assertCanView(paper, userId, userRole);
 
-    if (!paper) {
-      throw new NotFoundException('Past paper not found');
-    }
+    const safeName =
+      `${paper.courseCode}-${paper.title}`.replace(/[^a-z0-9-_]+/gi, '_').slice(0, 80) ||
+      'past-paper';
 
-    const canAccess =
-      paper.moderationStatus === ModerationStatus.APPROVED ||
-      paper.uploadedById === userId ||
-      userRole === UserRole.ADMIN;
-
-    if (!canAccess) {
-      throw new ForbiddenException(
-        'Download available only for approved papers (or uploader/admin)',
-      );
+    const match = paper.fileUrl?.match(/^data:([a-z]+\/[a-z0-9.+-]+);base64,(.+)$/i);
+    if (match) {
+      const mime = match[1].toLowerCase();
+      const ext = MIME_EXTENSIONS[mime];
+      if (ext) {
+        return { buffer: Buffer.from(match[2], 'base64'), filename: `${safeName}.${ext}`, mime };
+      }
     }
 
     const buffer = await this.generatePdf(paper);
-    const safeName = paper.title.replace(/[^a-z0-9-_]+/gi, '_').slice(0, 60);
+    return { buffer, filename: `${safeName}.pdf`, mime: 'application/pdf' };
+  }
+
+  // ---------------------------------------------------------------- comments
+
+  async listComments(paperId: string, userId: string, userRole: UserRole) {
+    await this.findOne(paperId, userId, userRole);
+    const comments = await this.commentRepository.find({
+      where: { paperId },
+      relations: { user: true },
+      order: { createdAt: 'ASC' },
+    });
+    return comments.map((c) => this.presentComment(c, userId, userRole));
+  }
+
+  async addComment(
+    paperId: string,
+    dto: CreatePaperCommentDto,
+    userId: string,
+    userRole: UserRole,
+  ) {
+    const paper = await this.findOne(paperId, userId, userRole);
+    if (paper.moderationStatus !== ModerationStatus.APPROVED) {
+      throw new ForbiddenException('Comments open once the paper is approved');
+    }
+    const saved = await this.commentRepository.save(
+      this.commentRepository.create({
+        paperId,
+        userId,
+        content: dto.content,
+        questionRef: dto.questionRef || null,
+      }),
+    );
+    const full = await this.commentRepository.findOneOrFail({
+      where: { id: saved.id },
+      relations: { user: true },
+    });
+    return this.presentComment(full, userId, userRole);
+  }
+
+  async removeComment(paperId: string, commentId: string, userId: string, userRole: UserRole) {
+    const comment = await this.commentRepository.findOne({ where: { id: commentId, paperId } });
+    if (!comment) throw new NotFoundException('Comment not found');
+    if (comment.userId !== userId && userRole !== UserRole.ADMIN) {
+      throw new ForbiddenException('You can only delete your own comments');
+    }
+    await this.commentRepository.remove(comment);
+    return { message: 'Comment deleted' };
+  }
+
+  /** Commenters are shown by name and role only; never their email. */
+  private presentComment(c: PastPaperComment, userId: string, userRole: UserRole) {
     return {
-      buffer,
-      filename: `${safeName || 'past-paper'}.pdf`,
-      fileUrl: paper.fileUrl,
+      id: c.id,
+      content: c.content,
+      questionRef: c.questionRef,
+      createdAt: c.createdAt,
+      author: { id: c.user?.id, name: c.user?.name ?? 'User', role: c.user?.role },
+      canDelete: c.userId === userId || userRole === UserRole.ADMIN,
     };
   }
 

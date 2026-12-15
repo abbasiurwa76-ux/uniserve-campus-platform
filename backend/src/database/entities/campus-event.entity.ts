@@ -53,6 +53,12 @@ export class CampusEvent {
   @Column({ type: 'int', default: 0 })
   capacity: number;
 
+  @Column({ name: 'poster_url', type: 'text', nullable: true })
+  posterUrl: string | null;
+
+  @Column({ name: 'external_link', type: 'varchar', length: 500, nullable: true })
+  externalLink: string | null;
+
   @Column({ name: 'is_paid', type: 'boolean', default: false })
   isPaid: boolean;
 

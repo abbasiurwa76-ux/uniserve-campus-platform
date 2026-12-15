@@ -24,7 +24,7 @@ import { MaintenancePage } from './pages/dashboard/MaintenancePage'
 import { AnnouncementsPage } from './pages/dashboard/AnnouncementsPage'
 import { NotificationsPage } from './pages/dashboard/NotificationsPage'
 import { LostFoundPage } from './pages/dashboard/LostFoundPage'
-import { TransportPage } from './pages/dashboard/TransportPage'
+import { TransportHubPage } from './pages/dashboard/TransportHubPage'
 import { ProfilePage } from './pages/dashboard/ProfilePage'
 import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordResetPages'
 import { AdminUsersPage } from './pages/admin/AdminUsersPage'
@@ -63,7 +63,7 @@ function App() {
             <Route path="maintenance" element={<MaintenancePage />} />
             <Route path="announcements" element={<AnnouncementsPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
-            <Route path="transport" element={<TransportPage />} />
+            <Route path="transport" element={<TransportHubPage />} />
             <Route path="lost-found" element={<LostFoundPage />} />
             <Route path="profile" element={<ProfilePage />} />
           </Route>

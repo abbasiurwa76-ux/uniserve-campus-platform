@@ -19,9 +19,21 @@ import {
   ModerationStatus,
   VenueType,
 } from '../common/enums';
-import { CreateEventDto, UpdateEventDto, QueryEventsDto, PayEventDto } from './dto';
+import {
+  CreateEventDto,
+  UpdateEventDto,
+  QueryEventsDto,
+  PayEventDto,
+  RegisterEventDto,
+} from './dto';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AiService } from '../ai/ai.service';
+
+const SEAT_HOLDING_STATUSES = [
+  EventRegistrationStatus.REGISTERED,
+  EventRegistrationStatus.PAYMENT_PENDING,
+  EventRegistrationStatus.AWAITING_APPROVAL,
+];
 
 @Injectable()
 export class EventsService {
@@ -79,6 +91,8 @@ export class EventsService {
       startTime: start,
       endTime: end,
       capacity: dto.capacity,
+      posterUrl: dto.posterUrl || null,
+      externalLink: dto.externalLink || null,
       isPaid: isPaid && feeAmount > 0,
       feeAmount: isPaid ? feeAmount : 0,
       raastMerchantId: isPaid && feeAmount > 0 ? raastMerchantId : null,
@@ -130,10 +144,13 @@ export class EventsService {
     const sortField = allowedSort.includes(sortBy) ? sortBy : 'startTime';
     qb.orderBy(`event.${sortField}`, sortOrder === 'DESC' ? 'DESC' : 'ASC');
 
-    const [data, total] = await qb
+    const [events, total] = await qb
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
+
+    const taken = await this.seatsTakenFor(events.map((e) => e.id));
+    const data = events.map((e) => this.withSeats(e, taken.get(e.id) ?? 0));
 
     return {
       data,
@@ -171,7 +188,8 @@ export class EventsService {
       },
     });
 
-    return { ...event, registrationCount };
+    const taken = await this.seatsTakenFor([event.id]);
+    return { ...this.withSeats(event, taken.get(event.id) ?? 0), registrationCount };
   }
 
   async update(id: string, dto: UpdateEventDto, userId: string, userRole: UserRole) {
@@ -198,6 +216,8 @@ export class EventsService {
     if (dto.city !== undefined) event.city = dto.city;
     if (dto.venueType !== undefined) event.venueType = dto.venueType;
     if (dto.capacity !== undefined) event.capacity = dto.capacity;
+    if (dto.posterUrl !== undefined) event.posterUrl = dto.posterUrl || null;
+    if (dto.externalLink !== undefined) event.externalLink = dto.externalLink || null;
     if (dto.status !== undefined) event.status = dto.status;
 
     if (userRole === UserRole.ADMIN) {
@@ -240,7 +260,7 @@ export class EventsService {
     return { message: 'Event deleted successfully' };
   }
 
-  async register(eventId: string, userId: string) {
+  async register(eventId: string, userId: string, dto: RegisterEventDto) {
     const event = await this.eventRepository.findOne({
       where: { id: eventId },
     });
@@ -270,18 +290,26 @@ export class EventsService {
     await queryRunner.startTransaction();
 
     try {
-      const activeCount = await queryRunner.manager.count(EventRegistration, {
-        where: {
-          eventId,
-          status: EventRegistrationStatus.REGISTERED,
-        },
-      });
+      const qty = dto.ticketQuantity;
+      const takenRow = await queryRunner.manager
+        .createQueryBuilder(EventRegistration, 'r')
+        .select('COALESCE(SUM(r.ticketQuantity), 0)::int', 'taken')
+        .where('r.eventId = :eventId', { eventId })
+        .andWhere('r.status IN (:...held)', { held: SEAT_HOLDING_STATUSES })
+        .getRawOne<{ taken: number }>();
+      const seatsLeft = Math.max(0, event.capacity - Number(takenRow?.taken ?? 0));
+
+      if (seatsLeft > 0 && qty > seatsLeft) {
+        throw new BadRequestException(
+          `Only ${seatsLeft} seat${seatsLeft === 1 ? '' : 's'} left. Reduce the number of tickets.`,
+        );
+      }
 
       const paidEvent = this.isPaidEvent(event);
       let status: EventRegistrationStatus;
       let paymentStatus: PaymentStatus;
 
-      if (activeCount >= event.capacity) {
+      if (seatsLeft === 0) {
         status = EventRegistrationStatus.WAITLISTED;
         paymentStatus = PaymentStatus.NOT_REQUIRED;
       } else if (paidEvent) {
@@ -303,6 +331,9 @@ export class EventsService {
         existing.amountPaid = null;
         existing.approvedById = null;
         existing.approvedAt = null;
+        existing.attendeeName = dto.attendeeName;
+        existing.attendeePhone = dto.attendeePhone;
+        existing.ticketQuantity = qty;
         if (!existing.barcode) {
           existing.barcode = barcode;
         }
@@ -314,6 +345,9 @@ export class EventsService {
           status,
           paymentStatus,
           barcode,
+          attendeeName: dto.attendeeName,
+          attendeePhone: dto.attendeePhone,
+          ticketQuantity: qty,
         });
         registration = await queryRunner.manager.save(registration);
       }
@@ -379,17 +413,7 @@ export class EventsService {
       throw new BadRequestException('Payment has not been marked as paid');
     }
 
-    const registeredCount = await this.registrationRepository.count({
-      where: {
-        eventId: registration.eventId,
-        status: EventRegistrationStatus.REGISTERED,
-      },
-    });
-
-    if (registration.event && registeredCount >= registration.event.capacity) {
-      throw new BadRequestException('Event is at capacity; cannot approve this payment');
-    }
-
+    // Seats were reserved when the student registered, so no capacity check here.
     registration.status = EventRegistrationStatus.REGISTERED;
     registration.approvedById = adminId;
     registration.approvedAt = new Date();
@@ -653,10 +677,31 @@ export class EventsService {
     registration.raastReference = raastReference;
     registration.paymentStatus = PaymentStatus.PAID;
     registration.paidAt = new Date();
-    registration.amountPaid = Number(event.feeAmount);
+    registration.amountPaid = Number(event.feeAmount) * (registration.ticketQuantity || 1);
     registration.status = EventRegistrationStatus.AWAITING_APPROVAL;
 
     return this.registrationRepository.save(registration);
+  }
+
+  /** Seats held per event: confirmed tickets plus tickets waiting on payment. */
+  private async seatsTakenFor(eventIds: string[]): Promise<Map<string, number>> {
+    if (!eventIds.length) return new Map();
+    const rows = await this.registrationRepository
+      .createQueryBuilder('r')
+      .select('r.eventId', 'eventId')
+      .addSelect('COALESCE(SUM(r.ticketQuantity), 0)::int', 'taken')
+      .where('r.eventId IN (:...eventIds)', { eventIds })
+      .andWhere('r.status IN (:...held)', { held: SEAT_HOLDING_STATUSES })
+      .groupBy('r.eventId')
+      .getRawMany<{ eventId: string; taken: number }>();
+    return new Map(rows.map((r) => [r.eventId, Number(r.taken)]));
+  }
+
+  private withSeats<T extends CampusEvent>(event: T, taken: number) {
+    return Object.assign(event, {
+      seatsTaken: taken,
+      seatsLeft: Math.max(0, event.capacity - taken),
+    });
   }
 
   private isPaidEvent(event: CampusEvent): boolean {

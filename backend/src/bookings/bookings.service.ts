@@ -13,8 +13,11 @@ import { User } from '../database/entities/user.entity';
 import { BookingStatus, UserRole } from '../common/enums';
 import { NotificationsService } from '../notifications/notifications.service';
 
-const MAX_BOOKING_HOURS = 12;
+export const MAX_BOOKING_HOURS = 4;
 const MAX_ADVANCE_DAYS = 120;
+/** Facilities can be booked between these local hours. */
+export const OPEN_HOUR = 8;
+export const CLOSE_HOUR = 21;
 const isStaffRole = (role?: UserRole) =>
   role === UserRole.ADMIN || role === UserRole.DEPARTMENT_OFFICER;
 const fmt = (d: Date) => d.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
@@ -31,6 +34,13 @@ function assertValidWindow(start: Date, end: Date) {
   }
   if (start.getTime() > Date.now() + MAX_ADVANCE_DAYS * 86_400_000) {
     throw new BadRequestException(`Bookings can be made at most ${MAX_ADVANCE_DAYS} days ahead`);
+  }
+  const closing = new Date(start);
+  closing.setHours(CLOSE_HOUR, 0, 0, 0);
+  if (start.getHours() < OPEN_HOUR || end > closing) {
+    throw new BadRequestException(
+      `Facilities can be booked between ${String(OPEN_HOUR).padStart(2, '0')}:00 and ${CLOSE_HOUR}:00 on the same day`,
+    );
   }
 }
 import {
@@ -532,6 +542,43 @@ export class BookingsService {
         },
       };
     });
+  }
+
+  /**
+   * Busy intervals (pending + approved) for one facility on one local day.
+   * Returns times only, never who booked, so any user can plan around them.
+   */
+  async getDaySlots(facilityId: string, date: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date ?? '')) {
+      throw new BadRequestException('date must be YYYY-MM-DD');
+    }
+    const [y, m, d] = date.split('-').map(Number);
+    const dayStart = new Date(y, m - 1, d, 0, 0, 0, 0);
+    if (Number.isNaN(dayStart.getTime()) || dayStart.getDate() !== d) {
+      throw new BadRequestException('Invalid date');
+    }
+    const dayEnd = new Date(y, m - 1, d + 1, 0, 0, 0, 0);
+    const facility = await this.facilityRepository.findOne({ where: { id: facilityId } });
+    if (!facility) throw new NotFoundException('Facility not found');
+
+    const busy = await this.bookingRepository
+      .createQueryBuilder('booking')
+      .where('booking.facilityId = :facilityId', { facilityId })
+      .andWhere('booking.status IN (:...statuses)', {
+        statuses: [BookingStatus.PENDING, BookingStatus.APPROVED],
+      })
+      .andWhere('booking.startTime < :dayEnd AND booking.endTime > :dayStart', { dayStart, dayEnd })
+      .orderBy('booking.startTime', 'ASC')
+      .getMany();
+
+    return {
+      date,
+      openHour: OPEN_HOUR,
+      closeHour: CLOSE_HOUR,
+      maxHours: MAX_BOOKING_HOURS,
+      facility: { id: facility.id, name: facility.name, capacity: facility.capacity },
+      busy: busy.map((b) => ({ startTime: b.startTime, endTime: b.endTime, status: b.status })),
+    };
   }
 
   async checkAvailability(facilityId: string, startTime: string, endTime: string) {
