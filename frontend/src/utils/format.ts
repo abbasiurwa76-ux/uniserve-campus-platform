@@ -74,10 +74,12 @@ export function titleCase(str: string): string {
 /**
  * Convert enum value to readable string (e.g., "IN_PROGRESS" -> "In Progress")
  */
+const ACRONYMS = new Set(['ID', 'IT', 'AI', 'PDF'])
+
 export function formatEnumValue(value: string): string {
   return value
     .split('_')
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .map(word => (ACRONYMS.has(word) ? word : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()))
     .join(' ')
 }
 

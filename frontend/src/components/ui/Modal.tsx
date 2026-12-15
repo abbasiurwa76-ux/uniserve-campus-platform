@@ -94,6 +94,8 @@ export function Modal({
                     )}
                   </div>
                   <button
+                    type="button"
+                    aria-label="Close dialog"
                     onClick={onClose}
                     className="rounded-lg p-1 text-[var(--text-tertiary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)] transition-colors"
                   >

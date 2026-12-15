@@ -1,4 +1,4 @@
-import { IsDateString, IsString, IsOptional } from 'class-validator';
+import { IsDateString, IsString, IsOptional, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class RescheduleBookingDto {
@@ -13,5 +13,6 @@ export class RescheduleBookingDto {
   @ApiPropertyOptional({ example: 'Rescheduled due to conflict' })
   @IsOptional()
   @IsString()
+  @MaxLength(500)
   reason?: string;
 }

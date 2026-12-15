@@ -1,4 +1,4 @@
-﻿import { Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ComplaintsController } from './complaints.controller';
 import { ComplaintsService } from './complaints.service';
@@ -21,7 +21,7 @@ import { AiModule } from '../ai/ai.module';
       User,
       Department,
     ]),
-    AiModule, // Import AI module for classification
+    AiModule, // TF-IDF + Naive Bayes classifier used for routing
   ],
   controllers: [ComplaintsController],
   providers: [ComplaintsService, SlaService],

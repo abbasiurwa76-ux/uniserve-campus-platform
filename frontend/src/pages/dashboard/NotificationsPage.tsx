@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Bell } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import { Bell, ExternalLink } from 'lucide-react'
+import { formatRelative } from '@/utils/format'
 import { notificationsApi, getErrorMessage } from '@/api'
 import { useAppDispatch } from '@/store/hooks'
 import { addToast } from '@/store/uiSlice'
@@ -10,8 +13,22 @@ import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 
+/** Where a notification about an entity should take the user. */
+const ROUTES: Record<string, (id: string) => string> = {
+  Complaint: (id) => `/dashboard/complaints?id=${id}`,
+  Booking: () => '/dashboard/bookings',
+  MaintenanceRequest: () => '/dashboard/maintenance',
+  TransportRequest: () => '/dashboard/transport',
+  LostFoundItem: () => '/dashboard/lost-found',
+  Announcement: () => '/dashboard/announcements',
+  EventRegistration: () => '/dashboard/events',
+}
+
 export function NotificationsPage() {
   const dispatch = useAppDispatch()
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const syncBell = () => queryClient.invalidateQueries({ queryKey: ['notifications', 'unread-count'] })
   const [items, setItems] = useState<Notification[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -41,6 +58,7 @@ export function NotificationsPage() {
         prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
       )
       setUnreadCount((c) => Math.max(0, c - 1))
+      syncBell()
     } catch (error) {
       dispatch(addToast({ type: 'error', message: getErrorMessage(error) }))
     }
@@ -52,6 +70,7 @@ export function NotificationsPage() {
       await notificationsApi.markAllAsRead()
       setItems((prev) => prev.map((n) => ({ ...n, isRead: true })))
       setUnreadCount(0)
+      syncBell()
       dispatch(addToast({ type: 'success', message: 'All notifications marked as read' }))
     } catch (error) {
       dispatch(addToast({ type: 'error', message: getErrorMessage(error) }))
@@ -100,16 +119,29 @@ export function NotificationsPage() {
                     {!item.isRead && <Badge variant="primary">New</Badge>}
                   </div>
                   <p className="text-sm text-[var(--text-secondary)] mt-1">{item.message}</p>
-                  <p className="text-xs text-[var(--text-tertiary)] mt-2">
-                    {new Date(item.createdAt).toLocaleString()}
-                    {item.type ? ` · ${item.type}` : ''}
+                  <p className="text-xs text-[var(--text-tertiary)] mt-2" title={new Date(item.createdAt).toLocaleString()}>
+                    {formatRelative(item.createdAt)}
                   </p>
                 </div>
-                {!item.isRead && (
-                  <Button size="sm" variant="secondary" onClick={() => markOne(item.id)}>
-                    Mark read
-                  </Button>
-                )}
+                <div className="flex gap-2">
+                  {item.relatedEntityType && item.relatedEntityId && ROUTES[item.relatedEntityType] && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        if (!item.isRead) markOne(item.id)
+                        navigate(ROUTES[item.relatedEntityType!](item.relatedEntityId!))
+                      }}
+                    >
+                      <ExternalLink className="w-4 h-4 mr-1" /> Open
+                    </Button>
+                  )}
+                  {!item.isRead && (
+                    <Button size="sm" variant="secondary" onClick={() => markOne(item.id)}>
+                      Mark read
+                    </Button>
+                  )}
+                </div>
               </div>
             </Card>
           ))}

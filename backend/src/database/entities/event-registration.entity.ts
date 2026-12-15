@@ -9,10 +9,7 @@ import {
   Unique,
   Index,
 } from 'typeorm';
-import {
-  EventRegistrationStatus,
-  PaymentStatus,
-} from '../../common/enums';
+import { EventRegistrationStatus, PaymentStatus } from '../../common/enums';
 import { User } from './user.entity';
 import { CampusEvent } from './campus-event.entity';
 

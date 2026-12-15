@@ -149,7 +149,12 @@ apiClient.interceptors.response.use(
  */
 export function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
-    return error.response?.data?.message || error.message || 'An unexpected error occurred'
+    const message = error.response?.data?.message
+    // Validation errors arrive as an array of field messages.
+    if (Array.isArray(message)) return message.join('. ')
+    if (error.response?.status === 429) return 'Too many requests. Please wait a minute and try again.'
+    if (!error.response) return 'Cannot reach the server. Check that the backend is running.'
+    return message || error.message || 'An unexpected error occurred'
   }
   if (error instanceof Error) {
     return error.message

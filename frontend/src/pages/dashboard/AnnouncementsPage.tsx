@@ -16,7 +16,8 @@ import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 export function AnnouncementsPage() {
   const dispatch = useAppDispatch()
   const { user } = useAppSelector((state) => state.auth)
-  const canPost = user?.role === UserRole.ADMIN
+  // Admins broadcast campus-wide; officers post to their own department.
+  const canPost = user?.role === UserRole.ADMIN || user?.role === UserRole.DEPARTMENT_OFFICER
 
   const [items, setItems] = useState<Announcement[]>([])
   const [loading, setLoading] = useState(true)

@@ -48,10 +48,7 @@ export class FacilitiesController {
   @UseGuards(RolesGuard)
   @Roles(UserRole.ADMIN, UserRole.DEPARTMENT_OFFICER)
   @ApiOperation({ summary: 'Update facility' })
-  update(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdateFacilityDto,
-  ) {
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateFacilityDto) {
     return this.facilitiesService.update(id, dto);
   }
 

@@ -1,10 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import {
+  BadRequestException,
+  ForbiddenException,
   NotFoundException,
   UnprocessableEntityException,
-  BadRequestException,
 } from '@nestjs/common';
+import { DataSource } from 'typeorm';
 import { ComplaintsService } from './complaints.service';
 import { Complaint } from '../database/entities/complaint.entity';
 import { ComplaintComment } from '../database/entities/complaint-comment.entity';
@@ -12,305 +14,236 @@ import { ComplaintStatusHistory } from '../database/entities/complaint-status-hi
 import { Attachment } from '../database/entities/attachment.entity';
 import { User } from '../database/entities/user.entity';
 import { Department } from '../database/entities/department.entity';
+import { AiService } from '../ai/ai.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { ComplaintStatus, Priority, UserRole } from '../common/enums';
-import { DataSource } from 'typeorm';
+import { AuthUser } from '../common/types/auth-user';
+
+const IT = 'dept-it';
+const MAINT = 'dept-maint';
+
+const student: AuthUser = {
+  id: 'stu-1',
+  email: 's@x.edu',
+  name: 'Student',
+  role: UserRole.STUDENT,
+  departmentId: null,
+};
+const otherStudent: AuthUser = { ...student, id: 'stu-2' };
+const faculty: AuthUser = { ...student, id: 'fac-1', role: UserRole.FACULTY };
+const itOfficer: AuthUser = {
+  id: 'off-it',
+  email: 'o@x.edu',
+  name: 'IT Officer',
+  role: UserRole.DEPARTMENT_OFFICER,
+  departmentId: IT,
+};
+const maintOfficer: AuthUser = { ...itOfficer, id: 'off-m', departmentId: MAINT };
+const admin: AuthUser = {
+  id: 'adm',
+  email: 'a@x.edu',
+  name: 'Admin',
+  role: UserRole.ADMIN,
+  departmentId: null,
+};
+
+const makeComplaint = (over: Partial<Complaint> = {}) =>
+  ({
+    id: 'c1',
+    title: 'WiFi down in lab 3',
+    description: 'The WiFi in computer lab 3 has been down since morning.',
+    status: ComplaintStatus.SUBMITTED,
+    priority: Priority.MEDIUM,
+    submittedById: student.id,
+    departmentId: IT,
+    assignedToId: null,
+    comments: [],
+    statusHistory: [],
+    attachments: [],
+    ...over,
+  }) as unknown as Complaint;
 
 describe('ComplaintsService', () => {
   let service: ComplaintsService;
-  let complaintRepository: any;
-  let dataSource: any;
+  let stored: Complaint | null;
 
-  const mockComplaintRepository = {
-    create: jest.fn(),
-    save: jest.fn(),
-    findOne: jest.fn(),
-    find: jest.fn(),
-    count: jest.fn(),
+  const complaintRepository = {
+    findOne: jest.fn(async ({ where }: { where?: { submittedById?: string } } = {}) =>
+      stored && (!where?.submittedById || where.submittedById === stored.submittedById)
+        ? { ...stored, comments: [...(stored.comments ?? [])] }
+        : null,
+    ),
+    create: jest.fn((c) => c),
+    save: jest.fn(async (c) => c),
     createQueryBuilder: jest.fn(),
   };
-
-  const mockCommentRepository = {
-    create: jest.fn(),
-    save: jest.fn(),
-    createQueryBuilder: jest.fn(),
+  const userRepository = { findOne: jest.fn() };
+  const departmentRepository = { findOne: jest.fn() };
+  const manager = {
+    save: jest.fn(async (e) => e),
+    create: jest.fn((_t, e) => e),
   };
-
-  const mockHistoryRepository = {
-    create: jest.fn(),
-  };
-
-  const mockAttachmentRepository = {
-    create: jest.fn(),
-    save: jest.fn(),
-  };
-
-  const mockUserRepository = {
-    findOne: jest.fn(),
-  };
-
-  const mockDepartmentRepository = {
-    findOne: jest.fn(),
-  };
-
-  const mockQueryRunner = {
-    connect: jest.fn(),
-    startTransaction: jest.fn(),
-    commitTransaction: jest.fn(),
-    rollbackTransaction: jest.fn(),
-    release: jest.fn(),
-    manager: {
-      save: jest.fn(),
-    },
-  };
-
-  const mockDataSource = {
-    createQueryRunner: jest.fn(() => mockQueryRunner),
+  const dataSource = { transaction: jest.fn(async (cb) => cb(manager)) };
+  const notifications = {
+    notifyUser: jest.fn(),
+    notifyUsers: jest.fn(),
+    notifyDepartment: jest.fn(),
+    notifyRoles: jest.fn(),
   };
 
   beforeEach(async () => {
+    jest.clearAllMocks();
+    stored = makeComplaint();
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ComplaintsService,
-        {
-          provide: getRepositoryToken(Complaint),
-          useValue: mockComplaintRepository,
-        },
+        { provide: getRepositoryToken(Complaint), useValue: complaintRepository },
         {
           provide: getRepositoryToken(ComplaintComment),
-          useValue: mockCommentRepository,
+          useValue: { create: jest.fn(), save: jest.fn() },
         },
-        {
-          provide: getRepositoryToken(ComplaintStatusHistory),
-          useValue: mockHistoryRepository,
-        },
+        { provide: getRepositoryToken(ComplaintStatusHistory), useValue: { create: jest.fn() } },
         {
           provide: getRepositoryToken(Attachment),
-          useValue: mockAttachmentRepository,
+          useValue: { create: jest.fn(), save: jest.fn() },
         },
+        { provide: getRepositoryToken(User), useValue: userRepository },
+        { provide: getRepositoryToken(Department), useValue: departmentRepository },
+        { provide: DataSource, useValue: dataSource },
         {
-          provide: getRepositoryToken(User),
-          useValue: mockUserRepository,
+          provide: AiService,
+          useValue: { classifyComplaint: jest.fn(), detectDuplicate: jest.fn() },
         },
-        {
-          provide: getRepositoryToken(Department),
-          useValue: mockDepartmentRepository,
-        },
-        {
-          provide: DataSource,
-          useValue: mockDataSource,
-        },
+        { provide: NotificationsService, useValue: notifications },
       ],
     }).compile();
 
-    service = module.get<ComplaintsService>(ComplaintsService);
-    complaintRepository = module.get(getRepositoryToken(Complaint));
-
-    jest.clearAllMocks();
+    service = module.get(ComplaintsService);
   });
 
-  it('should be defined', () => {
-    expect(service).toBeDefined();
-  });
-
-  describe('findOne', () => {
-    it('should return a complaint by id', async () => {
-      const mockComplaint = {
-        id: '1',
-        title: 'Test Complaint',
-        status: ComplaintStatus.SUBMITTED,
-        comments: [],
-        statusHistory: [],
-      };
-
-      mockComplaintRepository.findOne.mockResolvedValue(mockComplaint);
-
-      const result = await service.findOne('1');
-
-      expect(result).toEqual(mockComplaint);
-      expect(mockComplaintRepository.findOne).toHaveBeenCalledWith({
-        where: { id: '1' },
-        relations: [
-          'submittedBy',
-          'department',
-          'assignedTo',
-          'attachments',
-          'comments',
-          'comments.user',
-          'statusHistory',
-          'statusHistory.changedBy',
-        ],
-        order: {
-          comments: { createdAt: 'ASC' },
-          statusHistory: { changedAt: 'DESC' },
-        },
-      });
+  describe('findOne (object-level access control)', () => {
+    it('lets the submitter view their complaint', async () => {
+      await expect(service.findOne('c1', student)).resolves.toMatchObject({ id: 'c1' });
     });
 
-    it('should throw NotFoundException if complaint not found', async () => {
-      mockComplaintRepository.findOne.mockResolvedValue(null);
-
-      await expect(service.findOne('nonexistent')).rejects.toThrow(
-        NotFoundException,
-      );
+    it("returns 404 for another student's complaint (no IDOR)", async () => {
+      await expect(service.findOne('c1', otherStudent)).rejects.toBeInstanceOf(NotFoundException);
     });
 
-    it('should filter internal comments for students', async () => {
-      const mockComplaint = {
-        id: '1',
-        title: 'Test',
+    it('does not give faculty access to all complaints', async () => {
+      await expect(service.findOne('c1', faculty)).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it("lets an officer view their department's complaints only", async () => {
+      await expect(service.findOne('c1', itOfficer)).resolves.toBeDefined();
+      await expect(service.findOne('c1', maintOfficer)).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('hides internal comments from students', async () => {
+      stored = makeComplaint({
         comments: [
-          { id: '1', content: 'Public comment', isInternal: false },
-          { id: '2', content: 'Internal note', isInternal: true },
-        ],
-      };
+          { id: 'a', isInternal: false },
+          { id: 'b', isInternal: true },
+        ] as never,
+      });
+      const result = await service.findOne('c1', student);
+      expect(result.comments.map((c) => c.id)).toEqual(['a']);
+    });
 
-      mockComplaintRepository.findOne.mockResolvedValue(mockComplaint);
-
-      const result = await service.findOne('1', 'student-id', UserRole.STUDENT);
-
-      expect(result.comments).toHaveLength(1);
-      expect(result.comments[0].isInternal).toBe(false);
+    it('returns 404 for a missing complaint', async () => {
+      stored = null;
+      await expect(service.findOne('missing', admin)).rejects.toBeInstanceOf(NotFoundException);
     });
   });
 
-  describe('updateStatus', () => {
-    it('should throw UnprocessableEntityException for invalid transition', async () => {
-      const mockComplaint = {
-        id: '1',
-        status: ComplaintStatus.CLOSED,
-      };
-
-      mockComplaintRepository.findOne.mockResolvedValue(mockComplaint);
-
-      await expect(
-        service.updateStatus(
-          '1',
-          { status: ComplaintStatus.IN_PROGRESS, notes: '' },
-          'officer-id',
-          UserRole.DEPARTMENT_OFFICER,
-        ),
-      ).rejects.toThrow(UnprocessableEntityException);
+  describe('updateStatus (workflow)', () => {
+    it('allows a valid transition and notifies the submitter', async () => {
+      stored = makeComplaint({ status: ComplaintStatus.ASSIGNED, assignedToId: itOfficer.id });
+      await service.updateStatus('c1', { status: ComplaintStatus.IN_PROGRESS }, itOfficer);
+      expect(manager.save).toHaveBeenCalledWith(
+        expect.objectContaining({ status: ComplaintStatus.IN_PROGRESS }),
+      );
+      expect(notifications.notifyUser).toHaveBeenCalledWith(student.id, expect.anything());
     });
 
-    it('should allow valid status transition', async () => {
-      const mockComplaint = {
-        id: '1',
-        status: ComplaintStatus.ASSIGNED,
-      };
+    it('rejects an invalid transition with 422', async () => {
+      await expect(
+        service.updateStatus('c1', { status: ComplaintStatus.CLOSED }, itOfficer),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    });
 
-      mockComplaintRepository.findOne.mockResolvedValue(mockComplaint);
+    it('requires a reason to reject', async () => {
+      await expect(
+        service.updateStatus('c1', { status: ComplaintStatus.REJECTED }, itOfficer),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
 
-      // Mock transaction
-      mockQueryRunner.manager.save.mockResolvedValue({
-        ...mockComplaint,
-        status: ComplaintStatus.IN_PROGRESS,
-      });
+    it('forbids an officer from another department', async () => {
+      await expect(
+        service.updateStatus('c1', { status: ComplaintStatus.IN_PROGRESS }, maintOfficer),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
 
-      // Mock findOne to return updated complaint
-      mockComplaintRepository.findOne.mockResolvedValueOnce(mockComplaint);
-      mockComplaintRepository.findOne.mockResolvedValueOnce({
-        ...mockComplaint,
-        status: ComplaintStatus.IN_PROGRESS,
-      });
-
-      const result = await service.updateStatus(
-        '1',
-        { status: ComplaintStatus.IN_PROGRESS, notes: 'Starting work' },
-        'officer-id',
-        UserRole.DEPARTMENT_OFFICER,
-      );
-
-      expect(mockQueryRunner.startTransaction).toHaveBeenCalled();
-      expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
+    it('forbids students', async () => {
+      await expect(
+        service.updateStatus('c1', { status: ComplaintStatus.IN_PROGRESS }, student),
+      ).rejects.toBeInstanceOf(ForbiddenException);
     });
   });
 
-  describe('reopen', () => {
-    it('should allow reopening resolved complaint once', async () => {
-      const mockComplaint = {
-        id: '1',
-        status: ComplaintStatus.RESOLVED,
-        reopenCount: 0,
-        submittedById: 'student-id',
-      };
-
-      mockComplaintRepository.findOne.mockResolvedValueOnce(mockComplaint);
-      mockComplaintRepository.findOne.mockResolvedValueOnce({
-        ...mockComplaint,
-        status: ComplaintStatus.REOPENED,
-        reopenCount: 1,
+  describe('assign', () => {
+    it('assigns an active officer of the same department', async () => {
+      userRepository.findOne.mockResolvedValue({
+        id: 'off-it-2',
+        name: 'Colleague',
+        role: UserRole.DEPARTMENT_OFFICER,
+        isActive: true,
+        departmentId: IT,
       });
-
-      const result = await service.reopen(
-        '1',
-        { reason: 'Issue not fully resolved' },
-        'student-id',
+      await service.assign('c1', { officerId: 'off-it-2' }, itOfficer);
+      expect(manager.save).toHaveBeenCalledWith(
+        expect.objectContaining({ assignedToId: 'off-it-2', status: ComplaintStatus.ASSIGNED }),
       );
-
-      expect(mockQueryRunner.startTransaction).toHaveBeenCalled();
-      expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
+      expect(notifications.notifyUser).toHaveBeenCalledWith('off-it-2', expect.anything());
     });
 
-    it('should throw BadRequestException if already reopened', async () => {
-      const mockComplaint = {
-        id: '1',
-        status: ComplaintStatus.RESOLVED,
-        reopenCount: 1,
-        submittedById: 'student-id',
-      };
+    it('refuses officers from another department', async () => {
+      userRepository.findOne.mockResolvedValue({
+        id: 'off-m',
+        role: UserRole.DEPARTMENT_OFFICER,
+        isActive: true,
+        departmentId: MAINT,
+      });
+      await expect(service.assign('c1', { officerId: 'off-m' }, admin)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
 
-      mockComplaintRepository.findOne.mockResolvedValue(mockComplaint);
-
-      await expect(
-        service.reopen(
-          '1',
-          { reason: 'Still not fixed' },
-          'student-id',
-        ),
-      ).rejects.toThrow(BadRequestException);
+    it('refuses students as assignees', async () => {
+      userRepository.findOne.mockResolvedValue({
+        id: 'stu-2',
+        role: UserRole.STUDENT,
+        isActive: true,
+      });
+      await expect(service.assign('c1', { officerId: 'stu-2' }, admin)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
     });
   });
 
-  describe('submitFeedback', () => {
-    it('should allow feedback for resolved complaint', async () => {
-      const mockComplaint = {
-        id: '1',
-        status: ComplaintStatus.RESOLVED,
-        submittedById: 'student-id',
-      };
-
-      mockComplaintRepository.findOne.mockResolvedValue(mockComplaint);
-      mockComplaintRepository.save.mockResolvedValue({
-        ...mockComplaint,
-        studentRating: 5,
-        studentFeedback: 'Great service',
-      });
-
-      const result = await service.submitFeedback(
-        '1',
-        { rating: 5, feedback: 'Great service' },
-        'student-id',
-      );
-
-      expect(result.studentRating).toBe(5);
+  describe('submitFeedback / reopen (student side)', () => {
+    it('only the submitter can rate a resolved complaint', async () => {
+      stored = makeComplaint({ status: ComplaintStatus.RESOLVED });
+      await expect(
+        service.submitFeedback('c1', { rating: 5, feedback: 'Fixed quickly' }, otherStudent),
+      ).rejects.toBeInstanceOf(NotFoundException);
     });
 
-    it('should throw BadRequestException if complaint not resolved', async () => {
-      const mockComplaint = {
-        id: '1',
-        status: ComplaintStatus.IN_PROGRESS,
-        submittedById: 'student-id',
-      };
-
-      mockComplaintRepository.findOne.mockResolvedValue(mockComplaint);
-
-      await expect(
-        service.submitFeedback(
-          '1',
-          { rating: 5, feedback: 'Too early' },
-          'student-id',
-        ),
-      ).rejects.toThrow(BadRequestException);
+    it('cannot rate a complaint that is not resolved', async () => {
+      await expect(service.submitFeedback('c1', { rating: 4 }, student)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
     });
   });
 });

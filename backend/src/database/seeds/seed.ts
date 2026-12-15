@@ -14,6 +14,8 @@ import {
   CampusEvent,
   EventRegistration,
   Announcement,
+  LostFoundItem,
+  TransportRequest,
 } from '../entities';
 import {
   UserRole,
@@ -26,6 +28,12 @@ import {
   PaymentStatus,
   ModerationStatus,
   VenueType,
+  DepartmentCode,
+  LostFoundCategory,
+  LostFoundStatus,
+  LostFoundType,
+  TransportStatus,
+  VehicleType,
 } from '../../common/enums';
 
 function barcode(): string {
@@ -41,6 +49,8 @@ async function seed() {
     try {
       await dataSource.query(`
         TRUNCATE TABLE
+          lost_found_items,
+          transport_requests,
           event_registrations,
           campus_events,
           teacher_reviews,
@@ -72,30 +82,35 @@ async function seed() {
     const departments = await dataSource.manager.save(Department, [
       {
         name: 'IT Department',
+        code: DepartmentCode.IT,
         description: 'Information Technology Services',
         email: 'it@uniserve.edu',
         phone: '051-1234567',
       },
       {
         name: 'Maintenance',
+        code: DepartmentCode.MAINTENANCE,
         description: 'Facility Maintenance and Repairs',
         email: 'maintenance@uniserve.edu',
         phone: '051-1234568',
       },
       {
         name: 'Administration',
+        code: DepartmentCode.ADMINISTRATION,
         description: 'Administrative Services',
         email: 'admin@uniserve.edu',
         phone: '051-1234569',
       },
       {
         name: 'Transport',
+        code: DepartmentCode.TRANSPORT,
         description: 'Campus Transportation',
         email: 'transport@uniserve.edu',
         phone: '051-1234570',
       },
       {
         name: 'Security',
+        code: DepartmentCode.SECURITY,
         description: 'Campus Security Services',
         email: 'security@uniserve.edu',
         phone: '051-1234571',
@@ -192,12 +207,21 @@ async function seed() {
         role: UserRole.STUDENT,
         isActive: true,
       },
+      {
+        name: 'Dr. Imran Qureshi',
+        email: 'imran.qureshi@uniserve.edu',
+        registrationId: 'FAC-1001',
+        password: hashedPassword,
+        role: UserRole.FACULTY,
+        isActive: true,
+      },
     ]);
-    console.log(`Created ${users.length} users (1 admin, 5 officers, 5 students)`);
+    console.log(`Created ${users.length} users (1 admin, 5 officers, 5 students, 1 faculty)`);
 
     const admin = users[0];
     const officers = users.slice(1, 6);
-    const students = users.slice(6);
+    const students = users.slice(6, 11);
+    const faculty = users[11];
 
     // Facilities
     const facilities = await dataSource.manager.save(Facility, [
@@ -367,27 +391,29 @@ async function seed() {
       ComplaintStatus.RESOLVED,
       ComplaintStatus.CLOSED,
     ];
-    const priorities = [
-      Priority.LOW,
-      Priority.MEDIUM,
-      Priority.HIGH,
-      Priority.URGENT,
-    ];
+    const priorities = [Priority.LOW, Priority.MEDIUM, Priority.HIGH, Priority.URGENT];
 
     const complaints: Partial<Complaint>[] = [];
     for (let i = 0; i < 20; i++) {
       const daysAgo = Math.floor(Math.random() * 45);
+      const status = statuses[i % statuses.length];
+      const createdAt = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000);
+      const done = status === ComplaintStatus.RESOLVED || status === ComplaintStatus.CLOSED;
       complaints.push({
         title: `${complaintTitles[i % complaintTitles.length]} #${i + 1}`,
         description: `Detailed description of campus issue #${i + 1}. Reported via UniServe.`,
-        status: statuses[i % statuses.length],
+        status,
         priority: priorities[i % priorities.length],
         submittedById: students[i % students.length].id,
         departmentId: departments[i % departments.length].id,
         predictedDepartment: departments[i % departments.length].name,
         aiConfidence: 0.7 + Math.random() * 0.25,
-        assignedToId: i % 2 === 0 ? officers[i % officers.length].id : null,
-        createdAt: new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000),
+        // Officer i belongs to department i, so assignments stay in-department.
+        assignedToId:
+          status === ComplaintStatus.SUBMITTED ? null : officers[i % officers.length].id,
+        resolvedAt: done ? new Date(createdAt.getTime() + (6 + (i % 5) * 10) * 3_600_000) : null,
+        studentRating: status === ComplaintStatus.CLOSED ? 3 + (i % 3) : null,
+        createdAt,
       });
     }
     await dataSource.manager.save(Complaint, complaints);
@@ -414,85 +440,82 @@ async function seed() {
     console.log(`Created ${bookings.length} bookings`);
 
     // Maintenance (mix moderation + workflow status)
-    const maintenanceRequests = await dataSource.manager.save(
-      MaintenanceRequest,
-      [
-        {
-          title: 'Flickering lights in Lab 1',
-          description: 'Several ceiling lights flicker during evening labs.',
-          status: MaintenanceStatus.REPORTED,
-          priority: Priority.MEDIUM,
-          facilityId: facilities[0].id,
-          requesterId: students[0].id,
-          moderationStatus: ModerationStatus.APPROVED,
-          reviewedById: admin.id,
-          reviewedAt: new Date(),
-          aiSpamScore: 0.05,
-          aiReviewNote: 'Seed approved',
-        },
-        {
-          title: 'AC unit loud in Classroom 101',
-          description: 'Air conditioner makes grinding noise and cools poorly.',
-          status: MaintenanceStatus.ASSIGNED,
-          priority: Priority.HIGH,
-          facilityId: facilities[3].id,
-          requesterId: students[1].id,
-          assignedToId: officers[1].id,
-          moderationStatus: ModerationStatus.APPROVED,
-          reviewedById: admin.id,
-          reviewedAt: new Date(),
-          aiSpamScore: 0.08,
-          aiReviewNote: 'Seed approved',
-        },
-        {
-          title: 'Broken projector mount',
-          description: 'Projector mount is loose in Conference Hall.',
-          status: MaintenanceStatus.IN_PROGRESS,
-          priority: Priority.HIGH,
-          facilityId: facilities[6].id,
-          requesterId: students[2].id,
-          assignedToId: officers[1].id,
-          moderationStatus: ModerationStatus.APPROVED,
-          reviewedById: admin.id,
-          reviewedAt: new Date(),
-        },
-        {
-          title: 'Pending: Water leak near Library',
-          description: 'Small water leak near the entrance mat needs inspection.',
-          status: MaintenanceStatus.REPORTED,
-          priority: Priority.MEDIUM,
-          facilityId: facilities[9].id,
-          requesterId: students[3].id,
-          moderationStatus: ModerationStatus.AI_APPROVED,
-          aiSpamScore: 0.12,
-          aiReviewNote: 'No spam signals detected',
-        },
-        {
-          title: 'FREE MONEY click here for crypto prize',
-          description: 'Visit http://spam.example and http://bit.ly/win now VIAGRA',
-          status: MaintenanceStatus.REPORTED,
-          priority: Priority.LOW,
-          facilityId: facilities[11].id,
-          requesterId: students[4].id,
-          moderationStatus: ModerationStatus.SPAM,
-          aiSpamScore: 0.95,
-          aiReviewNote: 'Flagged as spam (free money, click here, crypto, viagra, multiple_urls)',
-        },
-        {
-          title: 'Door hinge squeak Common Room',
-          description: 'Entrance door hinge needs oiling; loud squeak.',
-          status: MaintenanceStatus.COMPLETED,
-          priority: Priority.LOW,
-          facilityId: facilities[11].id,
-          requesterId: students[0].id,
-          assignedToId: officers[1].id,
-          completedAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
-          moderationStatus: ModerationStatus.APPROVED,
-          reviewedById: admin.id,
-          reviewedAt: new Date(),
-        },
-      ],
-    );
+    const maintenanceRequests = await dataSource.manager.save(MaintenanceRequest, [
+      {
+        title: 'Flickering lights in Lab 1',
+        description: 'Several ceiling lights flicker during evening labs.',
+        status: MaintenanceStatus.REPORTED,
+        priority: Priority.MEDIUM,
+        facilityId: facilities[0].id,
+        requesterId: students[0].id,
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+        aiSpamScore: 0.05,
+        aiReviewNote: 'Seed approved',
+      },
+      {
+        title: 'AC unit loud in Classroom 101',
+        description: 'Air conditioner makes grinding noise and cools poorly.',
+        status: MaintenanceStatus.ASSIGNED,
+        priority: Priority.HIGH,
+        facilityId: facilities[3].id,
+        requesterId: students[1].id,
+        assignedToId: officers[1].id,
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+        aiSpamScore: 0.08,
+        aiReviewNote: 'Seed approved',
+      },
+      {
+        title: 'Broken projector mount',
+        description: 'Projector mount is loose in Conference Hall.',
+        status: MaintenanceStatus.IN_PROGRESS,
+        priority: Priority.HIGH,
+        facilityId: facilities[6].id,
+        requesterId: students[2].id,
+        assignedToId: officers[1].id,
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+      },
+      {
+        title: 'Pending: Water leak near Library',
+        description: 'Small water leak near the entrance mat needs inspection.',
+        status: MaintenanceStatus.REPORTED,
+        priority: Priority.MEDIUM,
+        facilityId: facilities[9].id,
+        requesterId: students[3].id,
+        moderationStatus: ModerationStatus.AI_APPROVED,
+        aiSpamScore: 0.12,
+        aiReviewNote: 'No spam signals detected',
+      },
+      {
+        title: 'FREE MONEY click here for crypto prize',
+        description: 'Visit http://spam.example and http://bit.ly/win now VIAGRA',
+        status: MaintenanceStatus.REPORTED,
+        priority: Priority.LOW,
+        facilityId: facilities[11].id,
+        requesterId: students[4].id,
+        moderationStatus: ModerationStatus.SPAM,
+        aiSpamScore: 0.95,
+        aiReviewNote: 'Flagged as spam (free money, click here, crypto, viagra, multiple_urls)',
+      },
+      {
+        title: 'Door hinge squeak Common Room',
+        description: 'Entrance door hinge needs oiling; loud squeak.',
+        status: MaintenanceStatus.COMPLETED,
+        priority: Priority.LOW,
+        facilityId: facilities[11].id,
+        requesterId: students[0].id,
+        assignedToId: officers[1].id,
+        completedAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
+        moderationStatus: ModerationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+      },
+    ]);
     console.log(`Created ${maintenanceRequests.length} maintenance requests`);
 
     // Past papers: 6+ approved CS + 2 pending + 1 spam
@@ -614,7 +637,8 @@ async function seed() {
         description: 'Buy viagra and get free money http://spam1.example http://spam2.example',
         moderationStatus: ModerationStatus.SPAM,
         aiSpamScore: 0.98,
-        aiReviewNote: 'Flagged as spam (free money, click here, crypto, viagra, multiple_urls, excessive_caps)',
+        aiReviewNote:
+          'Flagged as spam (free money, click here, crypto, viagra, multiple_urls, excessive_caps)',
       },
     ]);
     console.log(`Created ${pastPapers.length} past papers`);
@@ -705,9 +729,7 @@ async function seed() {
         city: 'Islamabad',
         venueType: VenueType.UNIVERSITY,
         startTime: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
-        endTime: new Date(
-          Date.now() + 14 * 24 * 60 * 60 * 1000 + 8 * 60 * 60 * 1000,
-        ),
+        endTime: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000 + 8 * 60 * 60 * 1000),
         capacity: 300,
         isPaid: false,
         feeAmount: 0,
@@ -726,9 +748,7 @@ async function seed() {
         city: 'Islamabad',
         venueType: VenueType.UNIVERSITY,
         startTime: new Date(Date.now() + 21 * 24 * 60 * 60 * 1000),
-        endTime: new Date(
-          Date.now() + 22 * 24 * 60 * 60 * 1000,
-        ),
+        endTime: new Date(Date.now() + 22 * 24 * 60 * 60 * 1000),
         capacity: 80,
         isPaid: true,
         feeAmount: 500,
@@ -747,9 +767,7 @@ async function seed() {
         city: 'Islamabad',
         venueType: VenueType.CITY,
         startTime: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000),
-        endTime: new Date(
-          Date.now() + 10 * 24 * 60 * 60 * 1000 + 4 * 60 * 60 * 1000,
-        ),
+        endTime: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000 + 4 * 60 * 60 * 1000),
         capacity: 200,
         isPaid: false,
         feeAmount: 0,
@@ -768,9 +786,7 @@ async function seed() {
         city: 'Islamabad',
         venueType: VenueType.CITY,
         startTime: new Date(Date.now() + 18 * 24 * 60 * 60 * 1000),
-        endTime: new Date(
-          Date.now() + 18 * 24 * 60 * 60 * 1000 + 3 * 60 * 60 * 1000,
-        ),
+        endTime: new Date(Date.now() + 18 * 24 * 60 * 60 * 1000 + 3 * 60 * 60 * 1000),
         capacity: 120,
         isPaid: false,
         feeAmount: 0,
@@ -788,9 +804,7 @@ async function seed() {
         city: 'Islamabad',
         venueType: VenueType.UNIVERSITY,
         startTime: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
-        endTime: new Date(
-          Date.now() - 30 * 24 * 60 * 60 * 1000 + 5 * 60 * 60 * 1000,
-        ),
+        endTime: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000 + 5 * 60 * 60 * 1000),
         capacity: 400,
         isPaid: false,
         feeAmount: 0,
@@ -803,15 +817,12 @@ async function seed() {
       },
       {
         title: 'Centaurus Food Festival Meetup',
-        description:
-          'Casual student meetup at Centaurus Mall food court — RSVP required.',
+        description: 'Casual student meetup at Centaurus Mall food court — RSVP required.',
         location: 'Centaurus Mall',
         city: 'Islamabad',
         venueType: VenueType.CITY,
         startTime: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-        endTime: new Date(
-          Date.now() + 7 * 24 * 60 * 60 * 1000 + 3 * 60 * 60 * 1000,
-        ),
+        endTime: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000 + 3 * 60 * 60 * 1000),
         capacity: 50,
         isPaid: false,
         feeAmount: 0,
@@ -830,9 +841,7 @@ async function seed() {
         city: 'Islamabad',
         venueType: VenueType.UNIVERSITY,
         startTime: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000),
-        endTime: new Date(
-          Date.now() + 5 * 24 * 60 * 60 * 1000 + 3 * 60 * 60 * 1000,
-        ),
+        endTime: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000 + 3 * 60 * 60 * 1000),
         capacity: 40,
         isPaid: true,
         feeAmount: 200,
@@ -846,90 +855,193 @@ async function seed() {
     ])) as CampusEvent[];
     console.log(`Created ${events.length} campus events`);
 
-    const eventRegistrations = await dataSource.manager.save(
-      EventRegistration,
-      [
-        {
-          eventId: events[0].id,
-          userId: students[0].id,
-          status: EventRegistrationStatus.REGISTERED,
-          paymentStatus: PaymentStatus.NOT_REQUIRED,
-          barcode: barcode(),
-        },
-        {
-          eventId: events[0].id,
-          userId: students[1].id,
-          status: EventRegistrationStatus.REGISTERED,
-          paymentStatus: PaymentStatus.NOT_REQUIRED,
-          barcode: barcode(),
-        },
-        // Paid hackathon — confirmed after payment approval
-        {
-          eventId: events[1].id,
-          userId: students[0].id,
-          status: EventRegistrationStatus.REGISTERED,
-          paymentStatus: PaymentStatus.PAID,
-          raastReference: 'RAAST-SEED-HACK-001',
-          paidAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
-          amountPaid: 500,
-          approvedById: admin.id,
-          approvedAt: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000),
-          barcode: barcode(),
-        },
-        // Paid hackathon — awaiting admin approval (demo)
-        {
-          eventId: events[1].id,
-          userId: students[1].id,
-          status: EventRegistrationStatus.AWAITING_APPROVAL,
-          paymentStatus: PaymentStatus.PAID,
-          raastReference: 'RAAST-SEED-HACK-002',
-          paidAt: new Date(Date.now() - 3 * 60 * 60 * 1000),
-          amountPaid: 500,
-          barcode: barcode(),
-        },
-        {
-          eventId: events[2].id,
-          userId: students[2].id,
-          status: EventRegistrationStatus.REGISTERED,
-          paymentStatus: PaymentStatus.NOT_REQUIRED,
-          barcode: barcode(),
-        },
-        {
-          eventId: events[3].id,
-          userId: students[1].id,
-          status: EventRegistrationStatus.REGISTERED,
-          paymentStatus: PaymentStatus.NOT_REQUIRED,
-          barcode: barcode(),
-        },
-        // Paid workshop — awaiting admin approval (demo)
-        {
-          eventId: events[6].id,
-          userId: students[2].id,
-          status: EventRegistrationStatus.AWAITING_APPROVAL,
-          paymentStatus: PaymentStatus.PAID,
-          raastReference: 'RAAST-SEED-WS-001',
-          paidAt: new Date(Date.now() - 60 * 60 * 1000),
-          amountPaid: 200,
-          barcode: barcode(),
-        },
-        // Paid workshop — still payment pending
-        {
-          eventId: events[6].id,
-          userId: students[3].id,
-          status: EventRegistrationStatus.PAYMENT_PENDING,
-          paymentStatus: PaymentStatus.PENDING,
-          barcode: barcode(),
-        },
-        {
-          eventId: events[6].id,
-          userId: students[4]?.id ?? students[0].id,
-          status: EventRegistrationStatus.WAITLISTED,
-          paymentStatus: PaymentStatus.NOT_REQUIRED,
-          barcode: barcode(),
-        },
-      ],
-    );
+    const eventRegistrations = await dataSource.manager.save(EventRegistration, [
+      {
+        eventId: events[0].id,
+        userId: students[0].id,
+        status: EventRegistrationStatus.REGISTERED,
+        paymentStatus: PaymentStatus.NOT_REQUIRED,
+        barcode: barcode(),
+      },
+      {
+        eventId: events[0].id,
+        userId: students[1].id,
+        status: EventRegistrationStatus.REGISTERED,
+        paymentStatus: PaymentStatus.NOT_REQUIRED,
+        barcode: barcode(),
+      },
+      // Paid hackathon — confirmed after payment approval
+      {
+        eventId: events[1].id,
+        userId: students[0].id,
+        status: EventRegistrationStatus.REGISTERED,
+        paymentStatus: PaymentStatus.PAID,
+        raastReference: 'RAAST-SEED-HACK-001',
+        paidAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+        amountPaid: 500,
+        approvedById: admin.id,
+        approvedAt: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000),
+        barcode: barcode(),
+      },
+      // Paid hackathon — awaiting admin approval (demo)
+      {
+        eventId: events[1].id,
+        userId: students[1].id,
+        status: EventRegistrationStatus.AWAITING_APPROVAL,
+        paymentStatus: PaymentStatus.PAID,
+        raastReference: 'RAAST-SEED-HACK-002',
+        paidAt: new Date(Date.now() - 3 * 60 * 60 * 1000),
+        amountPaid: 500,
+        barcode: barcode(),
+      },
+      {
+        eventId: events[2].id,
+        userId: students[2].id,
+        status: EventRegistrationStatus.REGISTERED,
+        paymentStatus: PaymentStatus.NOT_REQUIRED,
+        barcode: barcode(),
+      },
+      {
+        eventId: events[3].id,
+        userId: students[1].id,
+        status: EventRegistrationStatus.REGISTERED,
+        paymentStatus: PaymentStatus.NOT_REQUIRED,
+        barcode: barcode(),
+      },
+      // Paid workshop — awaiting admin approval (demo)
+      {
+        eventId: events[6].id,
+        userId: students[2].id,
+        status: EventRegistrationStatus.AWAITING_APPROVAL,
+        paymentStatus: PaymentStatus.PAID,
+        raastReference: 'RAAST-SEED-WS-001',
+        paidAt: new Date(Date.now() - 60 * 60 * 1000),
+        amountPaid: 200,
+        barcode: barcode(),
+      },
+      // Paid workshop — still payment pending
+      {
+        eventId: events[6].id,
+        userId: students[3].id,
+        status: EventRegistrationStatus.PAYMENT_PENDING,
+        paymentStatus: PaymentStatus.PENDING,
+        barcode: barcode(),
+      },
+      {
+        eventId: events[6].id,
+        userId: students[4]?.id ?? students[0].id,
+        status: EventRegistrationStatus.WAITLISTED,
+        paymentStatus: PaymentStatus.NOT_REQUIRED,
+        barcode: barcode(),
+      },
+    ]);
     console.log(`Created ${eventRegistrations.length} event registrations`);
+
+    // Lost & Found board
+    const today = new Date();
+    const daysAgoDate = (d: number) =>
+      new Date(today.getTime() - d * 86_400_000).toISOString().slice(0, 10);
+    const lostFound = await dataSource.manager.save(LostFoundItem, [
+      {
+        type: LostFoundType.LOST,
+        title: 'Black HP laptop charger',
+        description: 'Left it plugged in at a table near the window on the second floor.',
+        category: LostFoundCategory.ELECTRONICS,
+        location: 'Main Library, 2nd floor',
+        occurredOn: daysAgoDate(1),
+        reportedById: students[0].id,
+        status: LostFoundStatus.OPEN,
+      },
+      {
+        type: LostFoundType.FOUND,
+        title: 'Student ID card',
+        description:
+          'Found a student ID card on the ground outside the cafeteria. Handed to Security.',
+        category: LostFoundCategory.ID_CARD,
+        location: 'Cafeteria entrance',
+        occurredOn: daysAgoDate(2),
+        reportedById: officers[4].id,
+        status: LostFoundStatus.OPEN,
+      },
+      {
+        type: LostFoundType.FOUND,
+        title: 'Blue water bottle (Milton)',
+        description:
+          'Steel water bottle with a few stickers, found in Classroom 201 after the morning lecture.',
+        category: LostFoundCategory.OTHER,
+        location: 'Classroom 201',
+        occurredOn: daysAgoDate(3),
+        reportedById: students[2].id,
+        status: LostFoundStatus.CLAIMED,
+        claimedById: students[1].id,
+        claimMessage:
+          'It is mine, it has a NASA sticker and my initials U.I. scratched on the bottom.',
+        claimedAt: new Date(today.getTime() - 86_400_000),
+      },
+      {
+        type: LostFoundType.LOST,
+        title: 'Set of keys with red keychain',
+        description:
+          'Three keys on a red Air University keychain, lost somewhere between the parking and Block B.',
+        category: LostFoundCategory.KEYS,
+        location: 'Parking to Block B',
+        occurredOn: daysAgoDate(6),
+        reportedById: students[3].id,
+        status: LostFoundStatus.RETURNED,
+        resolvedById: officers[4].id,
+        resolvedAt: new Date(today.getTime() - 3 * 86_400_000),
+      },
+    ]);
+    console.log(`Created ${lostFound.length} lost & found items`);
+
+    // Transport requests
+    const at = (days: number, hour: number) => {
+      const d = new Date(today.getTime() + days * 86_400_000);
+      d.setHours(hour, 0, 0, 0);
+      return d;
+    };
+    const transport = await dataSource.manager.save(TransportRequest, [
+      {
+        requesterId: faculty.id,
+        vehicleType: VehicleType.COASTER,
+        pickupLocation: 'Main Gate, Air University',
+        destination: 'NUST H-12 (inter-university robotics competition)',
+        departureTime: at(5, 8),
+        returnTime: at(5, 18),
+        passengers: 22,
+        purpose: 'Taking the robotics team and mentors to the competition.',
+        status: TransportStatus.PENDING,
+      },
+      {
+        requesterId: students[0].id,
+        vehicleType: VehicleType.VAN,
+        pickupLocation: 'Hostel Block A',
+        destination: 'Pakistan Museum of Natural History',
+        departureTime: at(8, 9),
+        returnTime: at(8, 14),
+        passengers: 10,
+        purpose: 'Environmental science society field visit.',
+        status: TransportStatus.APPROVED,
+        vehicleNumber: 'RIA-2231',
+        driverName: 'Imtiaz Ahmed',
+        driverPhone: '0300-5556677',
+        officerNotes: 'Report at Gate 2 by 8:45.',
+        handledById: officers[3].id,
+      },
+      {
+        requesterId: students[1].id,
+        vehicleType: VehicleType.CAR,
+        pickupLocation: 'Admin Block',
+        destination: 'Islamabad Airport',
+        departureTime: at(3, 6),
+        passengers: 2,
+        purpose: 'Pickup of guest speaker for the tech talk.',
+        status: TransportStatus.REJECTED,
+        officerNotes: 'Guest transport is arranged by Administration directly.',
+        handledById: officers[3].id,
+      },
+    ]);
+    console.log(`Created ${transport.length} transport requests`);
 
     console.log('\n✅ Seeding completed successfully!');
     console.log('\nTest Credentials (password for all: password123)');
@@ -941,6 +1053,7 @@ async function seed() {
     console.log('          urwa.imran@uniserve.edu (242703),');
     console.log('          ayesha.malik@uniserve.edu, bilal.hussain@uniserve.edu,');
     console.log('          zainab.tariq@uniserve.edu');
+    console.log('Faculty:  imran.qureshi@uniserve.edu');
 
     await dataSource.destroy();
   } catch (error) {

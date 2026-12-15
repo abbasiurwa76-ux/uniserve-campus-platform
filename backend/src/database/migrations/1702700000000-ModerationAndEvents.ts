@@ -137,16 +137,10 @@ export class ModerationAndEvents1702700000000 implements MigrationInterface {
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "idx_event_registrations_barcode"`,
-    );
-    await queryRunner.query(
-      `ALTER TABLE "event_registrations" DROP COLUMN IF EXISTS "barcode"`,
-    );
+    await queryRunner.query(`DROP INDEX IF EXISTS "idx_event_registrations_barcode"`);
+    await queryRunner.query(`ALTER TABLE "event_registrations" DROP COLUMN IF EXISTS "barcode"`);
 
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "idx_campus_events_moderation_status"`,
-    );
+    await queryRunner.query(`DROP INDEX IF EXISTS "idx_campus_events_moderation_status"`);
     await queryRunner.query(`
       ALTER TABLE "campus_events"
         DROP CONSTRAINT IF EXISTS "fk_campus_events_reviewed_by",
@@ -160,9 +154,7 @@ export class ModerationAndEvents1702700000000 implements MigrationInterface {
         DROP COLUMN IF EXISTS "city"
     `);
 
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "idx_maintenance_requests_moderation_status"`,
-    );
+    await queryRunner.query(`DROP INDEX IF EXISTS "idx_maintenance_requests_moderation_status"`);
     await queryRunner.query(`
       ALTER TABLE "maintenance_requests"
         DROP CONSTRAINT IF EXISTS "fk_maintenance_requests_reviewed_by",
@@ -174,9 +166,7 @@ export class ModerationAndEvents1702700000000 implements MigrationInterface {
         DROP COLUMN IF EXISTS "moderation_status"
     `);
 
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "idx_teacher_reviews_moderation_status"`,
-    );
+    await queryRunner.query(`DROP INDEX IF EXISTS "idx_teacher_reviews_moderation_status"`);
     await queryRunner.query(`
       ALTER TABLE "teacher_reviews"
         DROP CONSTRAINT IF EXISTS "fk_teacher_reviews_reviewed_by",
@@ -188,9 +178,7 @@ export class ModerationAndEvents1702700000000 implements MigrationInterface {
         DROP COLUMN IF EXISTS "moderation_status"
     `);
 
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "idx_past_papers_moderation_status"`,
-    );
+    await queryRunner.query(`DROP INDEX IF EXISTS "idx_past_papers_moderation_status"`);
     await queryRunner.query(`
       ALTER TABLE "past_papers"
         DROP CONSTRAINT IF EXISTS "fk_past_papers_reviewed_by",

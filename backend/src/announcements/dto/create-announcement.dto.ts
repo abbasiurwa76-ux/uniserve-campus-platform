@@ -18,8 +18,7 @@ export class CreateAnnouncementDto {
   title: string;
 
   @ApiProperty({
-    example:
-      'All academic activities are suspended from Friday to Sunday.',
+    example: 'All academic activities are suspended from Friday to Sunday.',
   })
   @IsString()
   @MinLength(10)

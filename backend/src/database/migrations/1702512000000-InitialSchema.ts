@@ -99,9 +99,15 @@ export class InitialSchema1702512000000 implements MigrationInterface {
         CONSTRAINT "fk_complaints_assigned_to" FOREIGN KEY ("assigned_to_id") REFERENCES "users"("id") ON DELETE SET NULL
       )
     `);
-    await queryRunner.query(`CREATE INDEX "idx_complaints_status_priority" ON "complaints"("status", "priority")`);
-    await queryRunner.query(`CREATE INDEX "idx_complaints_submitted_by" ON "complaints"("submitted_by_id")`);
-    await queryRunner.query(`CREATE INDEX "idx_complaints_department" ON "complaints"("department_id")`);
+    await queryRunner.query(
+      `CREATE INDEX "idx_complaints_status_priority" ON "complaints"("status", "priority")`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX "idx_complaints_submitted_by" ON "complaints"("submitted_by_id")`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX "idx_complaints_department" ON "complaints"("department_id")`,
+    );
 
     // Create complaint_comments table
     await queryRunner.query(`
@@ -153,7 +159,9 @@ export class InitialSchema1702512000000 implements MigrationInterface {
         CONSTRAINT "chk_booking_time" CHECK ("end_time" > "start_time")
       )
     `);
-    await queryRunner.query(`CREATE INDEX "idx_bookings_facility_time" ON "bookings"("facility_id", "start_time", "end_time")`);
+    await queryRunner.query(
+      `CREATE INDEX "idx_bookings_facility_time" ON "bookings"("facility_id", "start_time", "end_time")`,
+    );
     await queryRunner.query(`CREATE INDEX "idx_bookings_user" ON "bookings"("user_id")`);
 
     // Create maintenance_requests table
@@ -175,8 +183,12 @@ export class InitialSchema1702512000000 implements MigrationInterface {
         CONSTRAINT "fk_maintenance_assigned_to" FOREIGN KEY ("assigned_to_id") REFERENCES "users"("id") ON DELETE SET NULL
       )
     `);
-    await queryRunner.query(`CREATE INDEX "idx_maintenance_status" ON "maintenance_requests"("status")`);
-    await queryRunner.query(`CREATE INDEX "idx_maintenance_facility" ON "maintenance_requests"("facility_id")`);
+    await queryRunner.query(
+      `CREATE INDEX "idx_maintenance_status" ON "maintenance_requests"("status")`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX "idx_maintenance_facility" ON "maintenance_requests"("facility_id")`,
+    );
 
     // Create announcements table
     await queryRunner.query(`
@@ -209,7 +221,9 @@ export class InitialSchema1702512000000 implements MigrationInterface {
         CONSTRAINT "fk_notifications_user" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE
       )
     `);
-    await queryRunner.query(`CREATE INDEX "idx_notifications_user_read" ON "notifications"("user_id", "is_read")`);
+    await queryRunner.query(
+      `CREATE INDEX "idx_notifications_user_read" ON "notifications"("user_id", "is_read")`,
+    );
 
     // Create attachments table
     await queryRunner.query(`

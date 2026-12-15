@@ -33,8 +33,8 @@ export class User {
   @Column({ unique: true, length: 100 })
   email: string;
 
-  @Column({ name: 'registration_id', unique: true, length: 50, nullable: true })
-  registrationId: string;
+  @Column({ name: 'registration_id', type: 'varchar', unique: true, length: 50, nullable: true })
+  registrationId: string | null;
 
   @Column({ select: false })
   password: string;
@@ -56,8 +56,8 @@ export class User {
   @JoinColumn({ name: 'department_id' })
   department: Department;
 
-  @Column({ name: 'department_id', nullable: true })
-  departmentId: string;
+  @Column({ name: 'department_id', type: 'uuid', nullable: true })
+  departmentId: string | null;
 
   @OneToMany(() => Complaint, (complaint) => complaint.submittedBy)
   complaintsSubmitted: Complaint[];

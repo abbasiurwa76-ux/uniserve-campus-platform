@@ -14,7 +14,7 @@ const Select = forwardRef<HTMLSelectElement, SelectProps>(
     const selectId = id || label?.toLowerCase().replace(/\s+/g, '-')
 
     return (
-      <div className="w-full">
+      <div className={cn('w-full', className)}>
         {label && (
           <label
             htmlFor={selectId}
@@ -30,8 +30,7 @@ const Select = forwardRef<HTMLSelectElement, SelectProps>(
               'w-full appearance-none rounded-md border bg-[var(--bg-primary)] px-3 py-2 pr-10 text-base text-[var(--text-primary)] focus:outline-none focus:ring-2 disabled:opacity-50 disabled:cursor-not-allowed',
               error
                 ? 'border-red-500 focus:ring-red-500/20 focus:border-red-500'
-                : 'border-[var(--border-color)] focus:ring-brand-primary/20 focus:border-brand-primary',
-              className
+                : 'border-[var(--border-color)] focus:ring-brand-primary/20 focus:border-brand-primary'
             )}
             ref={ref}
             {...props}

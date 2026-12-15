@@ -7,6 +7,12 @@ import { Facility } from '../database/entities/facility.entity';
 import { User } from '../database/entities/user.entity';
 import { BookingStatus } from '../common/enums';
 import { DataSource } from 'typeorm';
+import { NotificationsService } from '../notifications/notifications.service';
+
+// Bookings must be in the future and within the advance-booking window.
+const BASE = new Date(Date.now() + 7 * 86_400_000);
+BASE.setUTCHours(0, 0, 0, 0);
+const at = (hour: number) => new Date(BASE.getTime() + hour * 3_600_000).toISOString();
 
 describe('BookingsService', () => {
   let service: BookingsService;
@@ -65,6 +71,10 @@ describe('BookingsService', () => {
           provide: DataSource,
           useValue: mockDataSource,
         },
+        {
+          provide: NotificationsService,
+          useValue: { notifyUser: jest.fn(), notifyRoles: jest.fn() },
+        },
       ],
     }).compile();
 
@@ -81,21 +91,19 @@ describe('BookingsService', () => {
     it('should throw BadRequestException if end time before start time', async () => {
       const dto = {
         facilityId: 'facility-id',
-        startTime: '2026-12-15T12:00:00Z',
-        endTime: '2026-12-15T10:00:00Z',
+        startTime: at(12),
+        endTime: at(10),
         purpose: 'Test',
       };
 
-      await expect(service.create(dto, 'user-id')).rejects.toThrow(
-        BadRequestException,
-      );
+      await expect(service.create(dto, 'user-id')).rejects.toThrow(BadRequestException);
     });
 
     it('should throw ConflictException if facility already booked', async () => {
       const dto = {
         facilityId: 'facility-id',
-        startTime: '2027-12-15T10:00:00Z',
-        endTime: '2027-12-15T12:00:00Z',
+        startTime: at(10),
+        endTime: at(12),
         purpose: 'Test',
       };
 
@@ -112,26 +120,22 @@ describe('BookingsService', () => {
         getMany: jest.fn().mockResolvedValue([
           {
             id: 'existing-booking',
-            startTime: new Date('2027-12-15T11:00:00Z'),
-            endTime: new Date('2027-12-15T13:00:00Z'),
+            startTime: new Date(at(11)),
+            endTime: new Date(at(13)),
           },
         ]),
       };
 
-      mockQueryRunner.manager.createQueryBuilder.mockReturnValue(
-        mockQueryBuilder,
-      );
+      mockQueryRunner.manager.createQueryBuilder.mockReturnValue(mockQueryBuilder);
 
-      await expect(service.create(dto, 'user-id')).rejects.toThrow(
-        ConflictException,
-      );
+      await expect(service.create(dto, 'user-id')).rejects.toThrow(ConflictException);
     });
 
     it('should create booking successfully if no conflict', async () => {
       const dto = {
         facilityId: 'facility-id',
-        startTime: '2027-12-15T10:00:00Z',
-        endTime: '2027-12-15T12:00:00Z',
+        startTime: at(10),
+        endTime: at(12),
         purpose: 'Test',
       };
 
@@ -148,9 +152,7 @@ describe('BookingsService', () => {
         getMany: jest.fn().mockResolvedValue([]),
       };
 
-      mockQueryRunner.manager.createQueryBuilder.mockReturnValue(
-        mockQueryBuilder,
-      );
+      mockQueryRunner.manager.createQueryBuilder.mockReturnValue(mockQueryBuilder);
 
       mockBookingRepository.create.mockReturnValue({
         id: 'booking-id',
@@ -179,15 +181,9 @@ describe('BookingsService', () => {
         getMany: jest.fn().mockResolvedValue([]),
       };
 
-      mockBookingRepository.createQueryBuilder.mockReturnValue(
-        mockQueryBuilder,
-      );
+      mockBookingRepository.createQueryBuilder.mockReturnValue(mockQueryBuilder);
 
-      const result = await service.checkAvailability(
-        'facility-id',
-        '2027-12-15T10:00:00Z',
-        '2027-12-15T12:00:00Z',
-      );
+      const result = await service.checkAvailability('facility-id', at(10), at(12));
 
       expect(result.available).toBe(true);
       expect(result.conflicts).toHaveLength(0);
@@ -200,22 +196,16 @@ describe('BookingsService', () => {
         getMany: jest.fn().mockResolvedValue([
           {
             id: 'conflict-id',
-            startTime: new Date('2027-12-15T11:00:00Z'),
-            endTime: new Date('2027-12-15T13:00:00Z'),
+            startTime: new Date(at(11)),
+            endTime: new Date(at(13)),
             status: BookingStatus.APPROVED,
           },
         ]),
       };
 
-      mockBookingRepository.createQueryBuilder.mockReturnValue(
-        mockQueryBuilder,
-      );
+      mockBookingRepository.createQueryBuilder.mockReturnValue(mockQueryBuilder);
 
-      const result = await service.checkAvailability(
-        'facility-id',
-        '2027-12-15T10:00:00Z',
-        '2027-12-15T12:00:00Z',
-      );
+      const result = await service.checkAvailability('facility-id', at(10), at(12));
 
       expect(result.available).toBe(false);
       expect(result.conflicts).toHaveLength(1);

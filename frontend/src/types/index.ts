@@ -19,9 +19,11 @@ export interface User {
   email: string
   name: string
   role: UserRole
-  registrationId: string
+  registrationId?: string | null
   phone?: string
   avatarUrl?: string
+  departmentId?: string | null
+  department?: Department | null
   isActive: boolean
   createdAt: string
   updatedAt: string
@@ -46,8 +48,7 @@ export interface RegisterData {
   email: string
   password: string
   confirmPassword: string
-  registrationId: string
-  phone?: string
+  registrationId?: string
 }
 
 // ==================== Department Types ====================
@@ -55,9 +56,13 @@ export interface RegisterData {
 export interface Department {
   id: string
   name: string
-  description?: string
-  headOfficerId?: string
-  contactEmail?: string
+  code?: string | null
+  description?: string | null
+  email?: string | null
+  phone?: string | null
+  isActive?: boolean
+  officerCount?: number
+  openComplaints?: number
   createdAt: string
   updatedAt: string
 }
@@ -106,8 +111,10 @@ export interface Complaint {
   department?: Department
   assignedToId?: string
   assignedTo?: User
-  location?: string
-  attachments?: string[]
+  location?: string | null
+  predictedDepartment?: string | null
+  aiConfidence?: number | null
+  attachments?: ComplaintAttachment[]
   dueDate?: string
   isOverdue: boolean
   studentFeedback?: string
@@ -121,25 +128,33 @@ export interface Complaint {
   statusHistory?: ComplaintStatusHistory[]
 }
 
+export interface ComplaintAttachment {
+  id: string
+  fileName: string
+  fileType: string
+  fileSize: number
+  uploadedAt: string
+}
+
 export interface ComplaintComment {
   id: string
   complaintId: string
   userId: string
   user?: User
-  text: string
+  content: string
   isInternal: boolean
   createdAt: string
-  updatedAt: string
 }
 
 export interface ComplaintStatusHistory {
   id: string
   complaintId: string
-  status: ComplaintStatus
+  oldStatus: ComplaintStatus
+  newStatus: ComplaintStatus
   changedById: string
   changedBy?: User
-  comment?: string
-  createdAt: string
+  notes?: string | null
+  changedAt: string
 }
 
 export interface CreateComplaintData {
@@ -549,22 +564,6 @@ export interface AnnouncementFilters extends PaginationParams {
   isActive?: boolean
 }
 
-// ==================== Dashboard Stats ====================
-
-export interface DashboardStats {
-  totalComplaints: number
-  activeComplaints: number
-  resolvedComplaints: number
-  overdueComplaints: number
-  totalBookings: number
-  pendingBookings: number
-  complaintsByStatus: Record<ComplaintStatus, number>
-  complaintsByPriority: Record<Priority, number>
-  complaintsByDepartment: Record<string, number>
-  recentComplaints: Complaint[]
-  recentBookings: Booking[]
-}
-
 // ==================== Calendar Event ====================
 
 export interface CalendarEvent {
@@ -582,3 +581,168 @@ export interface CalendarEvent {
 // ==================== Theme ====================
 
 export type Theme = 'light' | 'dark' | 'system'
+
+// ==================== Lost & Found ====================
+
+export type LostFoundType = 'LOST' | 'FOUND'
+export type LostFoundStatus = 'OPEN' | 'CLAIMED' | 'RETURNED' | 'CLOSED'
+export type LostFoundCategory =
+  | 'ELECTRONICS'
+  | 'DOCUMENTS'
+  | 'ID_CARD'
+  | 'KEYS'
+  | 'BAGS'
+  | 'CLOTHING'
+  | 'BOOKS'
+  | 'ACCESSORIES'
+  | 'OTHER'
+
+export interface PersonRef {
+  id?: string
+  name: string
+  email?: string
+}
+
+export interface LostFoundItem {
+  id: string
+  type: LostFoundType
+  title: string
+  description: string
+  category: LostFoundCategory
+  location: string
+  occurredOn: string
+  imageUrl?: string | null
+  status: LostFoundStatus
+  reportedById: string
+  reportedBy: PersonRef | null
+  claimedBy: PersonRef | null
+  claimMessage: string | null
+  claimedAt?: string | null
+  resolvedBy?: PersonRef | null
+  resolvedAt?: string | null
+  createdAt: string
+  permissions: {
+    canClaim: boolean
+    canResolve: boolean
+    isReporter: boolean
+    isModerator: boolean
+  }
+}
+
+// ==================== Transport ====================
+
+export type VehicleType = 'CAR' | 'VAN' | 'COASTER' | 'BUS'
+export type TransportStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'COMPLETED'
+
+export interface TransportRequest {
+  id: string
+  requesterId: string
+  requester: { id: string; name: string; email: string; role: UserRole } | null
+  vehicleType: VehicleType
+  pickupLocation: string
+  destination: string
+  departureTime: string
+  returnTime?: string | null
+  passengers: number
+  purpose: string
+  status: TransportStatus
+  vehicleNumber?: string | null
+  driverName?: string | null
+  driverPhone?: string | null
+  officerNotes?: string | null
+  handledBy?: PersonRef | null
+  createdAt: string
+}
+
+// ==================== Dashboard ====================
+
+export type Counts = Record<string, number>
+
+export interface TrendPoint {
+  date: string
+  count: number
+}
+
+export interface PersonalStats {
+  scope: 'personal'
+  complaints: { byStatus: Counts; open: number; total: number }
+  bookings: { byStatus: Counts; pending: number; total: number }
+  transport: { byStatus: Counts; pending: number; total: number }
+  lostFound: { active: number }
+  notifications: { unread: number }
+  events: { upcoming: number }
+  recentComplaints: Array<{
+    id: string
+    title: string
+    status: ComplaintStatus
+    priority: Priority
+    department: string | null
+    updatedAt: string
+  }>
+}
+
+export interface DepartmentStats {
+  scope: 'department'
+  department: { id: string; name: string; code: string | null } | null
+  message?: string
+  complaints?: {
+    byStatus: Counts
+    byPriority: Counts
+    open: number
+    total: number
+    overdue: number
+    assignedToMe: number
+    unassigned: number
+    avgResolutionHours: number | null
+    avgRating: number | null
+    ratingCount: number
+    trend: TrendPoint[]
+  }
+  queues?: Record<string, number>
+  notifications?: { unread: number }
+  urgentQueue?: Array<{
+    id: string
+    title: string
+    status: ComplaintStatus
+    priority: Priority
+    isOverdue: boolean
+    submittedBy?: string
+    assignedTo: string | null
+    createdAt: string
+  }>
+}
+
+export interface AdminStats {
+  scope: 'admin'
+  users: { byRole: Counts; total: number }
+  complaints: {
+    byStatus: Counts
+    open: number
+    total: number
+    overdue: number
+    unrouted: number
+    byDepartment: Array<{
+      department: string
+      total: number
+      open: number
+      overdue: number
+      avgRating: number | null
+    }>
+    trend: TrendPoint[]
+  }
+  ai: {
+    classified: number
+    autoRouted: number
+    autoRouteRate: number | null
+    avgConfidence: number | null
+    agreementRate: number | null
+  }
+  queues: {
+    bookingsPending: number
+    maintenanceOpen: number
+    transportPending: number
+    lostFoundActive: number
+  }
+}
+
+export type DashboardStats = PersonalStats | DepartmentStats | AdminStats

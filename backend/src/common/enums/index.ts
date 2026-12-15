@@ -7,3 +7,6 @@ export * from './event-status.enum';
 export * from './payment-status.enum';
 export * from './moderation-status.enum';
 export * from './venue-type.enum';
+export * from './lost-found.enum';
+export * from './transport.enum';
+export * from './department-code.enum';

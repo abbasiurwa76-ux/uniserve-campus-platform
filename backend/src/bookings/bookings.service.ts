@@ -1,4 +1,4 @@
-﻿import {
+import {
   Injectable,
   NotFoundException,
   BadRequestException,
@@ -6,11 +6,33 @@
   ConflictException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, Between, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
+import { Repository, DataSource, Between, In } from 'typeorm';
 import { Booking } from '../database/entities/booking.entity';
 import { Facility } from '../database/entities/facility.entity';
 import { User } from '../database/entities/user.entity';
 import { BookingStatus, UserRole } from '../common/enums';
+import { NotificationsService } from '../notifications/notifications.service';
+
+const MAX_BOOKING_HOURS = 12;
+const MAX_ADVANCE_DAYS = 120;
+const isStaffRole = (role?: UserRole) =>
+  role === UserRole.ADMIN || role === UserRole.DEPARTMENT_OFFICER;
+const fmt = (d: Date) => d.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+
+/** Shared time-window rules for create / recurring / reschedule. */
+function assertValidWindow(start: Date, end: Date) {
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    throw new BadRequestException('Invalid start or end time');
+  }
+  if (start >= end) throw new BadRequestException('End time must be after start time');
+  if (start < new Date()) throw new BadRequestException('Cannot book in the past');
+  if (end.getTime() - start.getTime() > MAX_BOOKING_HOURS * 3_600_000) {
+    throw new BadRequestException(`A booking cannot be longer than ${MAX_BOOKING_HOURS} hours`);
+  }
+  if (start.getTime() > Date.now() + MAX_ADVANCE_DAYS * 86_400_000) {
+    throw new BadRequestException(`Bookings can be made at most ${MAX_ADVANCE_DAYS} days ahead`);
+  }
+}
 import {
   CreateBookingDto,
   CreateRecurringBookingDto,
@@ -30,22 +52,15 @@ export class BookingsService {
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
     private readonly dataSource: DataSource,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async create(createBookingDto: CreateBookingDto, userId: string) {
     const { facilityId, startTime, endTime, purpose } = createBookingDto;
 
-    // Validate times
     const start = new Date(startTime);
     const end = new Date(endTime);
-
-    if (start >= end) {
-      throw new BadRequestException('End time must be after start time');
-    }
-
-    if (start < new Date()) {
-      throw new BadRequestException('Cannot book in the past');
-    }
+    assertValidWindow(start, end);
 
     // Check facility exists and is available
     const facility = await this.facilityRepository.findOne({
@@ -74,10 +89,10 @@ export class BookingsService {
         .andWhere('booking.status IN (:...statuses)', {
           statuses: [BookingStatus.PENDING, BookingStatus.APPROVED],
         })
-        .andWhere(
-          '(booking.startTime < :endTime AND booking.endTime > :startTime)',
-          { startTime: start, endTime: end },
-        )
+        .andWhere('(booking.startTime < :endTime AND booking.endTime > :startTime)', {
+          startTime: start,
+          endTime: end,
+        })
         .getMany();
 
       if (conflicts.length > 0) {
@@ -99,6 +114,14 @@ export class BookingsService {
       await queryRunner.manager.save(booking);
       await queryRunner.commitTransaction();
 
+      await this.notifications.notifyRoles([UserRole.ADMIN], {
+        title: 'New booking request',
+        message: `${facility.name}: ${fmt(start)} - ${fmt(end)}${purpose ? ` (${purpose})` : ''}`,
+        type: 'ACTION',
+        relatedEntityType: 'Booking',
+        relatedEntityId: booking.id,
+      });
+
       return this.findOne(booking.id);
     } catch (error) {
       await queryRunner.rollbackTransaction();
@@ -111,17 +134,9 @@ export class BookingsService {
   async createRecurring(dto: CreateRecurringBookingDto, userId: string) {
     const { facilityId, startTime, endTime, occurrences, purpose } = dto;
 
-    // Validate times
     const start = new Date(startTime);
     const end = new Date(endTime);
-
-    if (start >= end) {
-      throw new BadRequestException('End time must be after start time');
-    }
-
-    if (start < new Date()) {
-      throw new BadRequestException('Cannot book in the past');
-    }
+    assertValidWindow(start, end);
 
     // Check facility
     const facility = await this.facilityRepository.findOne({
@@ -138,6 +153,22 @@ export class BookingsService {
 
     try {
       const bookings: Booking[] = [];
+
+      const parentConflicts = await queryRunner.manager
+        .createQueryBuilder(Booking, 'booking')
+        .setLock('pessimistic_write')
+        .where('booking.facilityId = :facilityId', { facilityId })
+        .andWhere('booking.status IN (:...statuses)', {
+          statuses: [BookingStatus.PENDING, BookingStatus.APPROVED],
+        })
+        .andWhere('(booking.startTime < :endTime AND booking.endTime > :startTime)', {
+          startTime: start,
+          endTime: end,
+        })
+        .getCount();
+      if (parentConflicts > 0) {
+        throw new ConflictException(`Conflict detected for week 1 (${start.toLocaleDateString()})`);
+      }
 
       // Create parent booking
       const parentBooking = this.bookingRepository.create({
@@ -170,10 +201,10 @@ export class BookingsService {
           .andWhere('booking.status IN (:...statuses)', {
             statuses: [BookingStatus.PENDING, BookingStatus.APPROVED],
           })
-          .andWhere(
-            '(booking.startTime < :endTime AND booking.endTime > :startTime)',
-            { startTime: weekStart, endTime: weekEnd },
-          )
+          .andWhere('(booking.startTime < :endTime AND booking.endTime > :startTime)', {
+            startTime: weekStart,
+            endTime: weekEnd,
+          })
           .getMany();
 
         if (conflicts.length > 0) {
@@ -232,8 +263,8 @@ export class BookingsService {
       .leftJoinAndSelect('booking.user', 'user')
       .leftJoinAndSelect('booking.facility', 'facility');
 
-    // Role-based filtering
-    if (userRole === UserRole.STUDENT) {
+    // Students and faculty only ever see their own bookings; staff see all.
+    if (!isStaffRole(userRole)) {
       queryBuilder.where('booking.userId = :userId', { userId });
     }
 
@@ -244,7 +275,7 @@ export class BookingsService {
     if (facilityId) {
       queryBuilder.andWhere('booking.facilityId = :facilityId', { facilityId });
     }
-    if (filterUserId) {
+    if (filterUserId && isStaffRole(userRole)) {
       queryBuilder.andWhere('booking.userId = :filterUserId', { filterUserId });
     }
     if (startDate && endDate) {
@@ -274,13 +305,14 @@ export class BookingsService {
     };
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, userId?: string, userRole?: UserRole) {
     const booking = await this.bookingRepository.findOne({
       where: { id },
       relations: { user: true, facility: true },
     });
 
-    if (!booking) {
+    // Non-staff can only open their own bookings (404 avoids leaking ids).
+    if (!booking || (userId && !isStaffRole(userRole) && booking.userId !== userId)) {
       throw new NotFoundException('Booking not found');
     }
 
@@ -298,12 +330,39 @@ export class BookingsService {
       throw new BadRequestException('Only pending bookings can be approved');
     }
 
+    if (booking.startTime < new Date()) {
+      throw new BadRequestException('This booking is already in the past');
+    }
+
+    // Two overlapping requests can both be PENDING; only one may be APPROVED.
+    const clash = await this.bookingRepository
+      .createQueryBuilder('b')
+      .where('b.facilityId = :facilityId', { facilityId: booking.facilityId })
+      .andWhere('b.id != :id', { id })
+      .andWhere('b.status = :approved', { approved: BookingStatus.APPROVED })
+      .andWhere('(b.startTime < :end AND b.endTime > :start)', {
+        start: booking.startTime,
+        end: booking.endTime,
+      })
+      .getCount();
+    if (clash > 0) {
+      throw new ConflictException('Another approved booking already uses this slot');
+    }
+
     booking.status = BookingStatus.APPROVED;
     booking.approvedById = userId;
 
     await this.bookingRepository.save(booking);
 
-    return this.findOne(id);
+    const full = await this.findOne(id);
+    await this.notifications.notifyUser(booking.userId, {
+      title: 'Booking approved',
+      message: `${full.facility?.name ?? 'Facility'} on ${fmt(booking.startTime)} is confirmed.${approveDto.notes ? ` Note: ${approveDto.notes}` : ''}`,
+      type: 'SUCCESS',
+      relatedEntityType: 'Booking',
+      relatedEntityId: id,
+    });
+    return full;
   }
 
   async reject(id: string, rejectDto: RejectBookingDto, userId: string) {
@@ -322,7 +381,15 @@ export class BookingsService {
 
     await this.bookingRepository.save(booking);
 
-    return this.findOne(id);
+    const full = await this.findOne(id);
+    await this.notifications.notifyUser(booking.userId, {
+      title: 'Booking rejected',
+      message: `${full.facility?.name ?? 'Facility'} on ${fmt(booking.startTime)} was rejected.${rejectDto.reason ? ` Reason: ${rejectDto.reason}` : ''}`,
+      type: 'WARNING',
+      relatedEntityType: 'Booking',
+      relatedEntityId: id,
+    });
+    return full;
   }
 
   async cancel(id: string, userId: string, userRole: UserRole) {
@@ -332,20 +399,27 @@ export class BookingsService {
       throw new NotFoundException('Booking not found');
     }
 
-    // Students can only cancel their own bookings
-    if (userRole === UserRole.STUDENT && booking.userId !== userId) {
+    // Only staff may cancel someone else's booking.
+    if (!isStaffRole(userRole) && booking.userId !== userId) {
       throw new ForbiddenException('You can only cancel your own bookings');
     }
 
-    if (
-      ![BookingStatus.PENDING, BookingStatus.APPROVED].includes(booking.status)
-    ) {
+    if (![BookingStatus.PENDING, BookingStatus.APPROVED].includes(booking.status)) {
       throw new BadRequestException('Booking cannot be cancelled');
     }
 
     booking.status = BookingStatus.CANCELLED;
     await this.bookingRepository.save(booking);
 
+    if (booking.userId !== userId) {
+      await this.notifications.notifyUser(booking.userId, {
+        title: 'Booking cancelled',
+        message: `Your booking on ${fmt(booking.startTime)} was cancelled by campus staff.`,
+        type: 'WARNING',
+        relatedEntityType: 'Booking',
+        relatedEntityId: id,
+      });
+    }
     return this.findOne(id);
   }
 
@@ -361,8 +435,8 @@ export class BookingsService {
       throw new NotFoundException('Booking not found');
     }
 
-    // Students can only reschedule their own bookings
-    if (userRole === UserRole.STUDENT && booking.userId !== userId) {
+    // Only staff may reschedule someone else's booking.
+    if (!isStaffRole(userRole) && booking.userId !== userId) {
       throw new ForbiddenException('You can only reschedule your own bookings');
     }
 
@@ -372,14 +446,7 @@ export class BookingsService {
 
     const newStart = new Date(rescheduleDto.startTime);
     const newEnd = new Date(rescheduleDto.endTime);
-
-    if (newStart >= newEnd) {
-      throw new BadRequestException('End time must be after start time');
-    }
-
-    if (newStart < new Date()) {
-      throw new BadRequestException('Cannot reschedule to the past');
-    }
+    assertValidWindow(newStart, newEnd);
 
     // Check conflicts
     const queryRunner = this.dataSource.createQueryRunner();
@@ -397,16 +464,14 @@ export class BookingsService {
         .andWhere('booking.status IN (:...statuses)', {
           statuses: [BookingStatus.PENDING, BookingStatus.APPROVED],
         })
-        .andWhere(
-          '(booking.startTime < :endTime AND booking.endTime > :startTime)',
-          { startTime: newStart, endTime: newEnd },
-        )
+        .andWhere('(booking.startTime < :endTime AND booking.endTime > :startTime)', {
+          startTime: newStart,
+          endTime: newEnd,
+        })
         .getMany();
 
       if (conflicts.length > 0) {
-        throw new ConflictException(
-          'Facility is already booked at the new time',
-        );
+        throw new ConflictException('Facility is already booked at the new time');
       }
 
       booking.startTime = newStart;
@@ -424,11 +489,26 @@ export class BookingsService {
     }
   }
 
-  async getCalendar(facilityId: string, startDate: string, endDate: string) {
+  async getCalendar(
+    facilityId: string,
+    startDate: string,
+    endDate: string,
+    userId?: string,
+    userRole?: UserRole,
+  ) {
+    const from = new Date(startDate);
+    const to = new Date(endDate);
+    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from >= to) {
+      throw new BadRequestException('startDate and endDate must be valid dates (start before end)');
+    }
+    if (to.getTime() - from.getTime() > 93 * 86_400_000) {
+      throw new BadRequestException('Calendar range cannot exceed 3 months');
+    }
+    const staff = isStaffRole(userRole);
     const bookings = await this.bookingRepository.find({
       where: {
         facilityId,
-        startTime: Between(new Date(startDate), new Date(endDate)),
+        startTime: Between(from, to),
         status: In([BookingStatus.PENDING, BookingStatus.APPROVED]),
       },
       relations: { user: true },
@@ -436,27 +516,30 @@ export class BookingsService {
     });
 
     // Format for FullCalendar
-    return bookings.map((booking) => ({
-      id: booking.id,
-      title: booking.purpose || `Booking by ${booking.user.name}`,
-      start: booking.startTime,
-      end: booking.endTime,
-      color: booking.status === BookingStatus.APPROVED ? '#28a745' : '#ffc107',
-      extendedProps: {
-        status: booking.status,
-        userId: booking.userId,
-        userName: booking.user.name,
-      },
-    }));
+    // Other people's bookings are shown as "Booked" to non-staff (privacy).
+    return bookings.map((booking) => {
+      const visible = staff || booking.userId === userId;
+      return {
+        id: booking.id,
+        title: visible ? booking.purpose || `Booking by ${booking.user.name}` : 'Booked',
+        start: booking.startTime,
+        end: booking.endTime,
+        color: booking.status === BookingStatus.APPROVED ? '#28a745' : '#ffc107',
+        extendedProps: {
+          status: booking.status,
+          userId: visible ? booking.userId : undefined,
+          userName: visible ? booking.user.name : undefined,
+        },
+      };
+    });
   }
 
-  async checkAvailability(
-    facilityId: string,
-    startTime: string,
-    endTime: string,
-  ) {
+  async checkAvailability(facilityId: string, startTime: string, endTime: string) {
     const start = new Date(startTime);
     const end = new Date(endTime);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start >= end) {
+      throw new BadRequestException('startTime and endTime must be valid (start before end)');
+    }
 
     const conflicts = await this.bookingRepository
       .createQueryBuilder('booking')
@@ -481,5 +564,3 @@ export class BookingsService {
     };
   }
 }
-
-import { In } from 'typeorm';

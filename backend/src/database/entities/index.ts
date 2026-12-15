@@ -15,3 +15,5 @@ export * from './past-paper.entity';
 export * from './teacher-review.entity';
 export * from './campus-event.entity';
 export * from './event-registration.entity';
+export * from './lost-found-item.entity';
+export * from './transport-request.entity';

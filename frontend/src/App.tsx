@@ -23,6 +23,12 @@ import { EventsPage } from './pages/dashboard/EventsPage'
 import { MaintenancePage } from './pages/dashboard/MaintenancePage'
 import { AnnouncementsPage } from './pages/dashboard/AnnouncementsPage'
 import { NotificationsPage } from './pages/dashboard/NotificationsPage'
+import { LostFoundPage } from './pages/dashboard/LostFoundPage'
+import { TransportPage } from './pages/dashboard/TransportPage'
+import { ProfilePage } from './pages/dashboard/ProfilePage'
+import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordResetPages'
+import { AdminUsersPage } from './pages/admin/AdminUsersPage'
+import { AdminDepartmentsPage } from './pages/admin/AdminDepartmentsPage'
 import { UserRole } from './utils/constants'
 
 function App() {
@@ -34,6 +40,8 @@ function App() {
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
 
           {/* Student/Staff Dashboard */}
           <Route
@@ -55,6 +63,9 @@ function App() {
             <Route path="maintenance" element={<MaintenancePage />} />
             <Route path="announcements" element={<AnnouncementsPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
+            <Route path="transport" element={<TransportPage />} />
+            <Route path="lost-found" element={<LostFoundPage />} />
+            <Route path="profile" element={<ProfilePage />} />
           </Route>
 
           {/* Admin */}
@@ -71,6 +82,8 @@ function App() {
             }
           >
             <Route index element={<AdminDashboard />} />
+            <Route path="users" element={<AdminUsersPage />} />
+            <Route path="departments" element={<AdminDepartmentsPage />} />
             <Route path="review" element={<ContentReviewPage />} />
             <Route path="spam" element={<SpamPage />} />
             <Route path="event-payments" element={<EventPaymentsPage />} />

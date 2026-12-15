@@ -1,5 +1,6 @@
-import { IsString, IsInt, Min, Max, IsOptional } from 'class-validator';
+import { IsString, IsInt, Min, Max, IsOptional, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Trim } from '../../common/validation/validators';
 
 export class SubmitFeedbackDto {
   @ApiProperty({ example: 5, minimum: 1, maximum: 5 })
@@ -10,6 +11,8 @@ export class SubmitFeedbackDto {
 
   @ApiPropertyOptional({ example: 'Issue was resolved quickly and efficiently.' })
   @IsOptional()
+  @Trim()
   @IsString()
+  @MaxLength(1000)
   feedback?: string;
 }

@@ -7,10 +7,7 @@ import { EventRegistration } from '../database/entities/event-registration.entit
 import { AiModule } from '../ai/ai.module';
 
 @Module({
-  imports: [
-    TypeOrmModule.forFeature([CampusEvent, EventRegistration]),
-    AiModule,
-  ],
+  imports: [TypeOrmModule.forFeature([CampusEvent, EventRegistration]), AiModule],
   controllers: [EventsController],
   providers: [EventsService],
   exports: [EventsService],

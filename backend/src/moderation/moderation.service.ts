@@ -1,8 +1,4 @@
-import {
-  Injectable,
-  NotFoundException,
-  BadRequestException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { PastPaper } from '../database/entities/past-paper.entity';
@@ -12,11 +8,7 @@ import { CampusEvent } from '../database/entities/campus-event.entity';
 import { ModerationStatus } from '../common/enums';
 import { RejectModerationDto } from './dto';
 
-export type ModerationContentType =
-  | 'past-paper'
-  | 'teacher-review'
-  | 'maintenance'
-  | 'event';
+export type ModerationContentType = 'past-paper' | 'teacher-review' | 'maintenance' | 'event';
 
 export interface ModerationQueueItem {
   type: ModerationContentType;
@@ -46,11 +38,7 @@ export class ModerationService {
   async getQueue(status?: ModerationStatus): Promise<ModerationQueueItem[]> {
     const statuses = status
       ? [status]
-      : [
-          ModerationStatus.PENDING,
-          ModerationStatus.AI_APPROVED,
-          ModerationStatus.SPAM,
-        ];
+      : [ModerationStatus.PENDING, ModerationStatus.AI_APPROVED, ModerationStatus.SPAM];
 
     const [papers, reviews, maintenance, events] = await Promise.all([
       this.pastPaperRepository.find({
@@ -130,21 +118,14 @@ export class ModerationService {
       ),
     ];
 
-    return items.sort(
-      (a, b) =>
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-    );
+    return items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 
   async getSpam(): Promise<ModerationQueueItem[]> {
     return this.getQueue(ModerationStatus.SPAM);
   }
 
-  async approve(
-    type: ModerationContentType,
-    id: string,
-    adminId: string,
-  ) {
+  async approve(type: ModerationContentType, id: string, adminId: string) {
     const entity = await this.findEntity(type, id);
     entity.moderationStatus = ModerationStatus.APPROVED;
     entity.reviewedById = adminId;
@@ -154,12 +135,7 @@ export class ModerationService {
     return this.findEntity(type, id);
   }
 
-  async reject(
-    type: ModerationContentType,
-    id: string,
-    adminId: string,
-    dto: RejectModerationDto,
-  ) {
+  async reject(type: ModerationContentType, id: string, adminId: string, dto: RejectModerationDto) {
     if (!dto.reason?.trim()) {
       throw new BadRequestException('Rejection reason is required');
     }
@@ -188,9 +164,7 @@ export class ModerationService {
       id,
       title,
       summary: summary?.slice(0, 280) || '',
-      submittedBy: user
-        ? { id: user.id, name: user.name, email: user.email }
-        : null,
+      submittedBy: user ? { id: user.id, name: user.name, email: user.email } : null,
       createdAt,
       moderationStatus,
       aiSpamScore,
@@ -199,12 +173,7 @@ export class ModerationService {
   }
 
   private async findEntity(type: ModerationContentType, id: string) {
-    let entity:
-      | PastPaper
-      | TeacherReview
-      | MaintenanceRequest
-      | CampusEvent
-      | null = null;
+    let entity: PastPaper | TeacherReview | MaintenanceRequest | CampusEvent | null = null;
 
     switch (type) {
       case 'past-paper':

@@ -1,6 +1,7 @@
-import { IsEnum, IsOptional, IsString } from 'class-validator';
+import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ComplaintStatus } from '../../common/enums';
+import { Trim } from '../../common/validation/validators';
 
 export class UpdateComplaintStatusDto {
   @ApiProperty({ enum: ComplaintStatus, example: ComplaintStatus.IN_PROGRESS })
@@ -9,6 +10,8 @@ export class UpdateComplaintStatusDto {
 
   @ApiPropertyOptional({ example: 'Starting investigation' })
   @IsOptional()
+  @Trim()
   @IsString()
+  @MaxLength(1000)
   notes?: string;
 }

@@ -4,11 +4,7 @@ import { ModerationStatus } from '../../common/enums';
 
 export class QueryModerationDto {
   @ApiPropertyOptional({
-    enum: [
-      ModerationStatus.PENDING,
-      ModerationStatus.AI_APPROVED,
-      ModerationStatus.SPAM,
-    ],
+    enum: [ModerationStatus.PENDING, ModerationStatus.AI_APPROVED, ModerationStatus.SPAM],
   })
   @IsOptional()
   @IsEnum(ModerationStatus)

@@ -8,14 +8,7 @@ import { MaintenanceRequest } from '../database/entities/maintenance-request.ent
 import { CampusEvent } from '../database/entities/campus-event.entity';
 
 @Module({
-  imports: [
-    TypeOrmModule.forFeature([
-      PastPaper,
-      TeacherReview,
-      MaintenanceRequest,
-      CampusEvent,
-    ]),
-  ],
+  imports: [TypeOrmModule.forFeature([PastPaper, TeacherReview, MaintenanceRequest, CampusEvent])],
   controllers: [ModerationController],
   providers: [ModerationService],
   exports: [ModerationService],

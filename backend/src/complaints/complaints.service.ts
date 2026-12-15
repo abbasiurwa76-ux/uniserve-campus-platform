@@ -1,39 +1,58 @@
 ﻿import {
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
   ForbiddenException,
   UnprocessableEntityException,
-  Inject,
-  forwardRef,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, ILike } from 'typeorm';
+import { Repository, DataSource, Brackets, EntityManager } from 'typeorm';
+import * as path from 'path';
+import * as fs from 'fs';
 import { Complaint } from '../database/entities/complaint.entity';
 import { ComplaintComment } from '../database/entities/complaint-comment.entity';
 import { ComplaintStatusHistory } from '../database/entities/complaint-status-history.entity';
 import { Attachment } from '../database/entities/attachment.entity';
 import { User } from '../database/entities/user.entity';
 import { Department } from '../database/entities/department.entity';
-import {
-  ComplaintStatus,
-  UserRole,
-  Priority,
-  isValidStatusTransition,
-} from '../common/enums';
+import { ComplaintStatus, UserRole, Priority, isValidStatusTransition } from '../common/enums';
+import { AuthUser } from '../common/types/auth-user';
 import {
   CreateComplaintDto,
   UpdateComplaintStatusDto,
   CreateCommentDto,
   AssignComplaintDto,
+  RouteComplaintDto,
   SubmitFeedbackDto,
   QueryComplaintsDto,
   ReopenComplaintDto,
 } from './dto';
 import { AiService } from '../ai/ai.service';
+import { NotificationsService } from '../notifications/notifications.service';
+
+export const COMPLAINT_UPLOAD_DIR = path.resolve(process.cwd(), 'uploads', 'complaints');
+
+const ASSIGNABLE_STATUSES = [
+  ComplaintStatus.SUBMITTED,
+  ComplaintStatus.ASSIGNED,
+  ComplaintStatus.IN_PROGRESS,
+  ComplaintStatus.REOPENED,
+];
+
+const SORT_COLUMNS: Record<string, string> = {
+  createdAt: 'complaint.createdAt',
+  updatedAt: 'complaint.updatedAt',
+  priority: 'complaint.priority',
+  status: 'complaint.status',
+};
+
+const label = (s: string) => s.replace(/_/g, ' ').toLowerCase();
 
 @Injectable()
 export class ComplaintsService {
+  private readonly logger = new Logger(ComplaintsService.name);
+
   constructor(
     @InjectRepository(Complaint)
     private readonly complaintRepository: Repository<Complaint>,
@@ -48,194 +67,193 @@ export class ComplaintsService {
     @InjectRepository(Department)
     private readonly departmentRepository: Repository<Department>,
     private readonly dataSource: DataSource,
-    @Inject(forwardRef(() => AiService))
     private readonly aiService: AiService,
+    private readonly notifications: NotificationsService,
   ) {}
 
-  async create(
-    createComplaintDto: CreateComplaintDto,
-    userId: string,
-    files?: Express.Multer.File[],
-  ) {
-    const { title, description, priority, departmentId } = createComplaintDto;
+  // =====================================================================
+  // Create + AI routing
+  // =====================================================================
 
-    // If manual department selection, validate it
+  async create(dto: CreateComplaintDto, user: AuthUser, files?: Express.Multer.File[]) {
+    const { title, description, priority, departmentId, location } = dto;
+
     if (departmentId) {
       const department = await this.departmentRepository.findOne({
-        where: { id: departmentId },
+        where: { id: departmentId, isActive: true },
       });
       if (!department) {
-        throw new BadRequestException('Invalid department');
+        this.removeUploadedFiles(files);
+        throw new BadRequestException('Selected department does not exist');
       }
     }
 
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
+    // Classification happens outside the DB transaction (pure CPU work).
+    const classification =
+      !departmentId && this.aiService.isModelLoaded()
+        ? await this.aiService.classifyComplaint(title, description).catch((err) => {
+            this.logger.warn(`AI classification failed: ${err?.message}`);
+            return null;
+          })
+        : null;
 
-    try {
-      // Create complaint
-      const complaint = this.complaintRepository.create({
+    let routedDepartmentId: string | null = departmentId ?? null;
+    let finalPriority = priority ?? Priority.MEDIUM;
+    let routingNote = departmentId
+      ? 'Department selected manually by submitter'
+      : 'Awaiting routing';
+
+    if (classification) {
+      const pct = Math.round(classification.confidence * 100);
+      if (!classification.needsManualReview && classification.departmentId) {
+        routedDepartmentId = classification.departmentId;
+        routingNote = `AI routed to ${classification.department} (${pct}% confidence)`;
+      } else {
+        routingNote = `AI suggested ${classification.department} (${pct}% confidence) - below threshold, sent for manual review`;
+      }
+      // AI may escalate (never lower) the priority chosen by the submitter.
+      const rank = [Priority.LOW, Priority.MEDIUM, Priority.HIGH, Priority.URGENT];
+      if (rank.indexOf(classification.priority) > rank.indexOf(finalPriority)) {
+        finalPriority = classification.priority;
+      }
+    }
+
+    const complaintId = await this.dataSource.transaction(async (manager) => {
+      const complaint = manager.create(Complaint, {
         title,
         description,
-        priority: priority || Priority.MEDIUM,
-        submittedById: userId,
-        departmentId: departmentId || null,
+        location: location || null,
+        priority: finalPriority,
+        submittedById: user.id,
+        departmentId: routedDepartmentId,
+        predictedDepartment: classification?.department ?? null,
+        aiConfidence: classification?.confidence ?? null,
         status: ComplaintStatus.SUBMITTED,
       });
+      await manager.save(complaint);
 
-      await queryRunner.manager.save(complaint);
+      await manager.save(
+        manager.create(ComplaintStatusHistory, {
+          complaintId: complaint.id,
+          oldStatus: ComplaintStatus.SUBMITTED, // creation entry: SUBMITTED -> SUBMITTED
+          newStatus: ComplaintStatus.SUBMITTED,
+          changedById: user.id,
+          notes: routingNote,
+        }),
+      );
 
-      // AI Classification (if no manual department)
-      if (!departmentId && this.aiService.isModelLoaded()) {
-        try {
-          const classification = await this.aiService.classifyComplaint(
-            title,
-            description,
-          );
-
-          if (classification && !classification.needsManualReview) {
-            complaint.departmentId = classification.departmentId || null;
-            complaint.predictedDepartment = classification.department || null;
-            complaint.aiConfidence = classification.confidence || null;
-            
-            // Update priority if AI suggests higher priority
-            if (classification.priority === Priority.URGENT || 
-                classification.priority === Priority.HIGH) {
-              complaint.priority = classification.priority;
-            }
-
-            await queryRunner.manager.save(complaint);
-          }
-        } catch (aiError) {
-          // Log but don't fail the complaint creation
-          console.error('AI classification failed:', aiError);
-        }
+      if (files?.length) {
+        await this.saveAttachments(manager, complaint.id, files);
       }
+      return complaint.id;
+    });
 
-      // Create status history
-      const history = this.historyRepository.create({
-        complaintId: complaint.id,
-        oldStatus: null as any,
-        newStatus: ComplaintStatus.SUBMITTED,
-        changedById: userId,
-        notes: 'Complaint submitted',
-      });
-
-      await queryRunner.manager.save(history);
-
-      // Handle file uploads
-      if (files && files.length > 0) {
-        const attachments = files.map((file) =>
-          this.attachmentRepository.create({
-            fileName: file.originalname,
-            filePath: file.path,
-            fileType: file.mimetype,
-            fileSize: file.size,
-            complaintId: complaint.id,
+    // Duplicate hint for officers (best effort, outside the transaction).
+    let duplicateNote = '';
+    if (routedDepartmentId) {
+      const duplicate = await this.aiService
+        .detectDuplicate(title, description, routedDepartmentId)
+        .catch(() => null);
+      if (duplicate && duplicate.id !== complaintId) {
+        duplicateNote = ` Possible duplicate of "${duplicate.title}".`;
+        await this.historyRepository.save(
+          this.historyRepository.create({
+            complaintId,
+            oldStatus: ComplaintStatus.SUBMITTED,
+            newStatus: ComplaintStatus.SUBMITTED,
+            changedById: user.id,
+            notes: `AI duplicate check: similar to open complaint "${duplicate.title}" (${duplicate.id})`,
           }),
         );
-
-        await queryRunner.manager.save(attachments);
       }
-
-      await queryRunner.commitTransaction();
-
-      // Reload with relations
-      return this.findOne(complaint.id);
-    } catch (error) {
-      await queryRunner.rollbackTransaction();
-      throw error;
-    } finally {
-      await queryRunner.release();
     }
+
+    // Notifications
+    await this.notifications.notifyUser(user.id, {
+      title: 'Complaint received',
+      message: `"${title}" was submitted. ${routingNote}.`,
+      type: 'SUCCESS',
+      relatedEntityType: 'Complaint',
+      relatedEntityId: complaintId,
+    });
+    if (routedDepartmentId) {
+      await this.notifications.notifyDepartment(routedDepartmentId, {
+        title: `New ${label(finalPriority)} priority complaint`,
+        message: `"${title}" was routed to your department.${duplicateNote}`,
+        type: 'ACTION',
+        relatedEntityType: 'Complaint',
+        relatedEntityId: complaintId,
+      });
+    } else {
+      await this.notifications.notifyRoles([UserRole.ADMIN], {
+        title: 'Complaint needs manual routing',
+        message: `"${title}" could not be routed automatically. ${routingNote}.`,
+        type: 'ACTION',
+        relatedEntityType: 'Complaint',
+        relatedEntityId: complaintId,
+      });
+    }
+
+    return this.findOne(complaintId, user);
   }
 
-  async findAll(query: QueryComplaintsDto, userId: string, userRole: UserRole) {
+  // =====================================================================
+  // Read
+  // =====================================================================
+
+  async findAll(query: QueryComplaintsDto, user: AuthUser) {
     const {
       page = 1,
       limit = 10,
       status,
       priority,
       departmentId,
-      submittedById,
       assignedToId,
+      unrouted,
       search,
-      sortBy = 'created_at',
+      sortBy = 'createdAt',
       sortOrder = 'DESC',
     } = query;
 
-    const queryBuilder = this.complaintRepository
+    const qb = this.complaintRepository
       .createQueryBuilder('complaint')
       .leftJoinAndSelect('complaint.submittedBy', 'submittedBy')
       .leftJoinAndSelect('complaint.department', 'department')
-      .leftJoinAndSelect('complaint.assignedTo', 'assignedTo')
-      .leftJoinAndSelect('complaint.attachments', 'attachments');
+      .leftJoinAndSelect('complaint.assignedTo', 'assignedTo');
 
-    // Role-based filtering
-    if (userRole === UserRole.STUDENT) {
-      queryBuilder.where('complaint.submittedById = :userId', { userId });
-    } else if (userRole === UserRole.DEPARTMENT_OFFICER) {
-      // Officers see complaints in their department or assigned to them
-      queryBuilder.where(
-        '(complaint.assignedToId = :userId OR complaint.departmentId IN (SELECT departmentId FROM users WHERE id = :userId))',
-        { userId },
-      );
-    }
-    // Admins see all
+    this.applyVisibility(qb, user);
 
-    // Filters
-    if (status) {
-      queryBuilder.andWhere('complaint.status = :status', { status });
-    }
-    if (priority) {
-      queryBuilder.andWhere('complaint.priority = :priority', { priority });
-    }
-    if (departmentId) {
-      queryBuilder.andWhere('complaint.departmentId = :departmentId', {
-        departmentId,
-      });
-    }
-    if (submittedById) {
-      queryBuilder.andWhere('complaint.submittedById = :submittedById', {
-        submittedById,
-      });
-    }
-    if (assignedToId) {
-      queryBuilder.andWhere('complaint.assignedToId = :assignedToId', {
-        assignedToId,
-      });
-    }
+    if (status) qb.andWhere('complaint.status = :status', { status });
+    if (priority) qb.andWhere('complaint.priority = :priority', { priority });
+    if (departmentId) qb.andWhere('complaint.departmentId = :departmentId', { departmentId });
+    if (assignedToId) qb.andWhere('complaint.assignedToId = :assignedToId', { assignedToId });
+    if (unrouted) qb.andWhere('complaint.departmentId IS NULL');
     if (search) {
-      queryBuilder.andWhere(
-        '(complaint.title ILIKE :search OR complaint.description ILIKE :search)',
-        { search: `%${search}%` },
+      qb.andWhere(
+        new Brackets((w) =>
+          w
+            .where('complaint.title ILIKE :search')
+            .orWhere('complaint.description ILIKE :search')
+            .orWhere('complaint.location ILIKE :search'),
+        ),
+        { search: `%${search.replace(/[%_\\]/g, '\\$&')}%` },
       );
     }
 
-    // Sorting
-    const allowedSortFields = ['created_at', 'priority', 'status', 'updated_at'];
-    const sortField = allowedSortFields.includes(sortBy) ? sortBy : 'created_at';
-    queryBuilder.orderBy(`complaint.${sortField}`, sortOrder);
+    qb.orderBy(SORT_COLUMNS[sortBy] ?? 'complaint.createdAt', sortOrder === 'ASC' ? 'ASC' : 'DESC');
 
-    // Pagination
-    const skip = (page - 1) * limit;
-    queryBuilder.skip(skip).take(limit);
-
-    const [data, total] = await queryBuilder.getManyAndCount();
+    const [data, total] = await qb
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
 
     return {
-      data,
-      meta: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-      },
+      data: data.map((c) => this.stripSensitive(c, user)),
+      meta: { total, page, limit, totalPages: Math.ceil(total / limit) || 1 },
     };
   }
 
-  async findOne(id: string, userId?: string, userRole?: UserRole) {
+  async findOne(id: string, user: AuthUser) {
     const complaint = await this.complaintRepository.findOne({
       where: { id },
       relations: {
@@ -247,366 +265,517 @@ export class ComplaintsService {
         statusHistory: { changedBy: true },
       },
       order: {
-        comments: { createdAt: 'ASC' as const },
-        statusHistory: { changedAt: 'DESC' as const },
+        comments: { createdAt: 'ASC' },
+        statusHistory: { changedAt: 'ASC' },
       },
     });
 
-    if (!complaint) {
+    if (!complaint || !this.canView(complaint, user)) {
+      // 404 instead of 403 so complaint ids cannot be probed.
       throw new NotFoundException('Complaint not found');
     }
 
-    // Filter internal comments for students
-    if (userId && userRole === UserRole.STUDENT) {
+    if (!this.isStaff(user)) {
       complaint.comments = complaint.comments.filter((c) => !c.isInternal);
     }
 
-    return complaint;
+    return this.stripSensitive(complaint, user);
   }
 
-  async updateStatus(
-    id: string,
-    updateStatusDto: UpdateComplaintStatusDto,
-    userId: string,
-    userRole: UserRole,
-  ) {
-    const complaint = await this.complaintRepository.findOne({
-      where: { id },
-    });
+  async getOverdueComplaints(user: AuthUser, departmentId?: string) {
+    const qb = this.complaintRepository
+      .createQueryBuilder('complaint')
+      .leftJoinAndSelect('complaint.submittedBy', 'submittedBy')
+      .leftJoinAndSelect('complaint.department', 'department')
+      .leftJoinAndSelect('complaint.assignedTo', 'assignedTo')
+      .where('complaint.isOverdue = true')
+      .andWhere('complaint.status NOT IN (:...done)', {
+        done: [ComplaintStatus.RESOLVED, ComplaintStatus.CLOSED, ComplaintStatus.REJECTED],
+      })
+      .orderBy('complaint.dueDate', 'ASC');
 
-    if (!complaint) {
-      throw new NotFoundException('Complaint not found');
+    if (user.role === UserRole.DEPARTMENT_OFFICER) {
+      qb.andWhere('complaint.departmentId = :own', { own: user.departmentId });
+    } else if (departmentId) {
+      qb.andWhere('complaint.departmentId = :departmentId', { departmentId });
     }
+    return qb.getMany();
+  }
 
-    // Validate state transition
-    if (!isValidStatusTransition(complaint.status, updateStatusDto.status)) {
+  // =====================================================================
+  // Officer / admin workflow
+  // =====================================================================
+
+  async updateStatus(id: string, dto: UpdateComplaintStatusDto, user: AuthUser) {
+    const complaint = await this.getForStaffAction(id, user);
+
+    if (!isValidStatusTransition(complaint.status, dto.status)) {
       throw new UnprocessableEntityException(
-        `Invalid status transition from ${complaint.status} to ${updateStatusDto.status}`,
+        `Cannot change status from ${complaint.status} to ${dto.status}`,
       );
     }
-
-    // Authorization check
-    if (userRole === UserRole.STUDENT) {
-      throw new ForbiddenException('Students cannot update complaint status');
+    if (dto.status === ComplaintStatus.ASSIGNED && !complaint.assignedToId) {
+      throw new BadRequestException('Use the assign action to assign an officer');
+    }
+    if (dto.status === ComplaintStatus.REJECTED && !dto.notes) {
+      throw new BadRequestException('Please give a reason when rejecting a complaint');
     }
 
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
-
-    try {
-      const oldStatus = complaint.status;
-      complaint.status = updateStatusDto.status;
-
-      // Set resolved timestamp
-      if (updateStatusDto.status === ComplaintStatus.RESOLVED && !complaint.resolvedAt) {
-        complaint.resolvedAt = new Date();
-      }
-
-      // Clear overdue flag when resolved or closed
+    const oldStatus = complaint.status;
+    await this.dataSource.transaction(async (manager) => {
+      complaint.status = dto.status;
+      if (dto.status === ComplaintStatus.RESOLVED) complaint.resolvedAt = new Date();
       if (
-        [ComplaintStatus.RESOLVED, ComplaintStatus.CLOSED].includes(
-          updateStatusDto.status,
+        [ComplaintStatus.RESOLVED, ComplaintStatus.CLOSED, ComplaintStatus.REJECTED].includes(
+          dto.status,
         )
       ) {
         complaint.isOverdue = false;
       }
+      await manager.save(complaint);
+      await manager.save(
+        manager.create(ComplaintStatusHistory, {
+          complaintId: id,
+          oldStatus,
+          newStatus: dto.status,
+          changedById: user.id,
+          notes: dto.notes,
+        }),
+      );
+    });
 
-      await queryRunner.manager.save(complaint);
+    await this.notifications.notifyUser(complaint.submittedById, {
+      title: `Complaint ${label(dto.status)}`,
+      message:
+        `"${complaint.title}" moved from ${label(oldStatus)} to ${label(dto.status)}.` +
+        (dto.notes ? ` Note: ${dto.notes}` : '') +
+        (dto.status === ComplaintStatus.RESOLVED
+          ? ' Please confirm and rate the resolution, or reopen it.'
+          : ''),
+      type: dto.status === ComplaintStatus.REJECTED ? 'WARNING' : 'INFO',
+      relatedEntityType: 'Complaint',
+      relatedEntityId: id,
+    });
 
-      // Create status history
-      const history = this.historyRepository.create({
-        complaintId: id,
-        oldStatus,
-        newStatus: updateStatusDto.status,
-        changedById: userId,
-        notes: updateStatusDto.notes,
-      });
-
-      await queryRunner.manager.save(history);
-
-      await queryRunner.commitTransaction();
-
-      return this.findOne(id);
-    } catch (error) {
-      await queryRunner.rollbackTransaction();
-      throw error;
-    } finally {
-      await queryRunner.release();
-    }
+    return this.findOne(id, user);
   }
 
-  async assign(
-    id: string,
-    assignDto: AssignComplaintDto,
-    userId: string,
-    userRole: UserRole,
-  ) {
-    if (![UserRole.ADMIN, UserRole.DEPARTMENT_OFFICER].includes(userRole)) {
-      throw new ForbiddenException('Only officers and admins can assign complaints');
+  async assign(id: string, dto: AssignComplaintDto, user: AuthUser) {
+    const complaint = await this.getForStaffAction(id, user);
+
+    if (!ASSIGNABLE_STATUSES.includes(complaint.status)) {
+      throw new UnprocessableEntityException(
+        `A ${label(complaint.status)} complaint cannot be assigned`,
+      );
     }
 
-    const complaint = await this.complaintRepository.findOne({
-      where: { id },
-    });
-
-    if (!complaint) {
-      throw new NotFoundException('Complaint not found');
+    const officer = await this.userRepository.findOne({ where: { id: dto.officerId } });
+    if (!officer || officer.role !== UserRole.DEPARTMENT_OFFICER || !officer.isActive) {
+      throw new BadRequestException('Selected user is not an active department officer');
     }
 
-    const officer = await this.userRepository.findOne({
-      where: { id: assignDto.officerId },
-    });
-
-    if (!officer || officer.role !== UserRole.DEPARTMENT_OFFICER) {
-      throw new BadRequestException('Invalid officer');
+    // Officers can only hand work to colleagues in their own department.
+    const targetDepartment = complaint.departmentId ?? officer.departmentId;
+    if (officer.departmentId !== targetDepartment) {
+      throw new BadRequestException("The officer must belong to the complaint's department");
+    }
+    if (user.role === UserRole.DEPARTMENT_OFFICER && officer.departmentId !== user.departmentId) {
+      throw new ForbiddenException('You can only assign officers from your own department');
     }
 
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
-
-    try {
-      const oldStatus = complaint.status;
-      complaint.assignedToId = assignDto.officerId;
+    const oldStatus = complaint.status;
+    await this.dataSource.transaction(async (manager) => {
+      complaint.assignedToId = officer.id;
+      complaint.departmentId = targetDepartment;
       complaint.status = ComplaintStatus.ASSIGNED;
+      await manager.save(complaint);
+      await manager.save(
+        manager.create(ComplaintStatusHistory, {
+          complaintId: id,
+          oldStatus,
+          newStatus: ComplaintStatus.ASSIGNED,
+          changedById: user.id,
+          notes: dto.notes || `Assigned to ${officer.name}`,
+        }),
+      );
+    });
 
-      await queryRunner.manager.save(complaint);
+    await this.notifications.notifyUser(officer.id, {
+      title: 'Complaint assigned to you',
+      message: `"${complaint.title}" (${label(complaint.priority)} priority) is now yours.`,
+      type: 'ACTION',
+      relatedEntityType: 'Complaint',
+      relatedEntityId: id,
+    });
+    await this.notifications.notifyUser(complaint.submittedById, {
+      title: 'Officer assigned',
+      message: `${officer.name} is now handling "${complaint.title}".`,
+      type: 'INFO',
+      relatedEntityType: 'Complaint',
+      relatedEntityId: id,
+    });
 
-      // Create status history
-      const history = this.historyRepository.create({
+    return this.findOne(id, user);
+  }
+
+  /**
+   * Manual routing: admins route complaints the AI could not, and officers can
+   * forward a complaint that landed in the wrong department.
+   */
+  async route(id: string, dto: RouteComplaintDto, user: AuthUser) {
+    const complaint = await this.getForStaffAction(id, user, { allowUnrouted: true });
+
+    if (!ASSIGNABLE_STATUSES.includes(complaint.status)) {
+      throw new UnprocessableEntityException(
+        `A ${label(complaint.status)} complaint cannot be re-routed`,
+      );
+    }
+    if (complaint.departmentId === dto.departmentId) {
+      throw new BadRequestException('Complaint is already in this department');
+    }
+
+    const department = await this.departmentRepository.findOne({
+      where: { id: dto.departmentId, isActive: true },
+    });
+    if (!department) throw new BadRequestException('Department not found or inactive');
+
+    const previous = complaint.departmentId;
+    const oldStatus = complaint.status;
+    await this.dataSource.transaction(async (manager) => {
+      complaint.departmentId = department.id;
+      complaint.assignedToId = null;
+      complaint.status =
+        oldStatus === ComplaintStatus.REOPENED
+          ? ComplaintStatus.REOPENED
+          : ComplaintStatus.SUBMITTED;
+      await manager.save(complaint);
+      await manager.save(
+        manager.create(ComplaintStatusHistory, {
+          complaintId: id,
+          oldStatus,
+          newStatus: complaint.status,
+          changedById: user.id,
+          notes: `${previous ? 'Forwarded' : 'Routed'} to ${department.name}${dto.notes ? `: ${dto.notes}` : ''}`,
+        }),
+      );
+    });
+
+    await this.notifications.notifyDepartment(department.id, {
+      title: 'Complaint routed to your department',
+      message: `"${complaint.title}" was ${previous ? 'forwarded' : 'routed'} to ${department.name}.`,
+      type: 'ACTION',
+      relatedEntityType: 'Complaint',
+      relatedEntityId: id,
+    });
+    await this.notifications.notifyUser(complaint.submittedById, {
+      title: 'Complaint routed',
+      message: `"${complaint.title}" is now with ${department.name}.`,
+      type: 'INFO',
+      relatedEntityType: 'Complaint',
+      relatedEntityId: id,
+    });
+
+    return this.findOne(id, user);
+  }
+
+  // =====================================================================
+  // Conversation
+  // =====================================================================
+
+  async addComment(id: string, dto: CreateCommentDto, user: AuthUser) {
+    const complaint = await this.complaintRepository.findOne({ where: { id } });
+    if (!complaint || !this.canView(complaint, user)) {
+      throw new NotFoundException('Complaint not found');
+    }
+    if (dto.isInternal && !this.isStaff(user)) {
+      throw new ForbiddenException('Only staff can add internal notes');
+    }
+    if (complaint.status === ComplaintStatus.CLOSED) {
+      throw new BadRequestException('Closed complaints cannot receive new comments');
+    }
+
+    const comment = await this.commentRepository.save(
+      this.commentRepository.create({
         complaintId: id,
-        oldStatus,
-        newStatus: ComplaintStatus.ASSIGNED,
-        changedById: userId,
-        notes: assignDto.notes || `Assigned to ${officer.name}`,
-      });
+        userId: user.id,
+        content: dto.content,
+        isInternal: !!dto.isInternal,
+      }),
+    );
 
-      await queryRunner.manager.save(history);
-
-      await queryRunner.commitTransaction();
-
-      return this.findOne(id);
-    } catch (error) {
-      await queryRunner.rollbackTransaction();
-      throw error;
-    } finally {
-      await queryRunner.release();
+    const payload = {
+      title: 'New comment on complaint',
+      message: `${user.name}: ${dto.content.slice(0, 140)}`,
+      type: 'INFO' as const,
+      relatedEntityType: 'Complaint',
+      relatedEntityId: id,
+    };
+    if (user.id === complaint.submittedById) {
+      // Submitter wrote -> tell the assigned officer, or the whole department.
+      if (complaint.assignedToId)
+        await this.notifications.notifyUser(complaint.assignedToId, payload);
+      else await this.notifications.notifyDepartment(complaint.departmentId, payload);
+    } else if (!comment.isInternal) {
+      await this.notifications.notifyUser(complaint.submittedById, payload);
     }
+
+    return this.commentRepository.findOne({ where: { id: comment.id }, relations: { user: true } });
   }
 
-  async addComment(
-    id: string,
-    createCommentDto: CreateCommentDto,
-    userId: string,
-    userRole: UserRole,
-  ) {
-    const complaint = await this.complaintRepository.findOne({
-      where: { id },
-    });
-
-    if (!complaint) {
+  async getComments(id: string, user: AuthUser) {
+    const complaint = await this.complaintRepository.findOne({ where: { id } });
+    if (!complaint || !this.canView(complaint, user)) {
       throw new NotFoundException('Complaint not found');
     }
 
-    // Only officers can create internal comments
-    if (createCommentDto.isInternal && userRole === UserRole.STUDENT) {
-      throw new ForbiddenException('Students cannot create internal comments');
-    }
-
-    const comment = this.commentRepository.create({
-      complaintId: id,
-      userId,
-      content: createCommentDto.content,
-      isInternal: createCommentDto.isInternal || false,
-    });
-
-    await this.commentRepository.save(comment);
-
-    return comment;
-  }
-
-  async getComments(id: string, userId: string, userRole: UserRole) {
-    const complaint = await this.complaintRepository.findOne({
-      where: { id },
-    });
-
-    if (!complaint) {
-      throw new NotFoundException('Complaint not found');
-    }
-
-    const queryBuilder = this.commentRepository
+    const qb = this.commentRepository
       .createQueryBuilder('comment')
       .leftJoinAndSelect('comment.user', 'user')
       .where('comment.complaintId = :id', { id })
       .orderBy('comment.createdAt', 'ASC');
 
-    // Hide internal comments from students
-    if (userRole === UserRole.STUDENT) {
-      queryBuilder.andWhere('comment.isInternal = :isInternal', {
-        isInternal: false,
+    if (!this.isStaff(user)) qb.andWhere('comment.isInternal = false');
+    return qb.getMany();
+  }
+
+  // =====================================================================
+  // Submitter actions
+  // =====================================================================
+
+  /** Rating a RESOLVED complaint confirms the fix and closes it. */
+  async submitFeedback(id: string, dto: SubmitFeedbackDto, user: AuthUser) {
+    const complaint = await this.complaintRepository.findOne({
+      where: { id, submittedById: user.id },
+    });
+    if (!complaint) throw new NotFoundException('Complaint not found');
+
+    if (complaint.status !== ComplaintStatus.RESOLVED) {
+      throw new BadRequestException('You can only rate a resolved complaint');
+    }
+
+    await this.dataSource.transaction(async (manager) => {
+      complaint.studentRating = dto.rating;
+      complaint.studentFeedback = dto.feedback || null;
+      complaint.status = ComplaintStatus.CLOSED;
+      await manager.save(complaint);
+      await manager.save(
+        manager.create(ComplaintStatusHistory, {
+          complaintId: id,
+          oldStatus: ComplaintStatus.RESOLVED,
+          newStatus: ComplaintStatus.CLOSED,
+          changedById: user.id,
+          notes: `Resolution confirmed by submitter (rated ${dto.rating}/5)`,
+        }),
+      );
+    });
+
+    if (complaint.assignedToId) {
+      await this.notifications.notifyUser(complaint.assignedToId, {
+        title: `Rated ${dto.rating}/5`,
+        message: `"${complaint.title}" was closed by the submitter.${dto.feedback ? ` "${dto.feedback}"` : ''}`,
+        type: dto.rating >= 3 ? 'SUCCESS' : 'WARNING',
+        relatedEntityType: 'Complaint',
+        relatedEntityId: id,
       });
     }
 
-    return queryBuilder.getMany();
+    return this.findOne(id, user);
   }
 
-  async submitFeedback(
-    id: string,
-    feedbackDto: SubmitFeedbackDto,
-    userId: string,
-  ) {
+  async reopen(id: string, dto: ReopenComplaintDto, user: AuthUser) {
     const complaint = await this.complaintRepository.findOne({
-      where: { id, submittedById: userId },
+      where: { id, submittedById: user.id },
     });
+    if (!complaint) throw new NotFoundException('Complaint not found');
 
-    if (!complaint) {
-      throw new NotFoundException('Complaint not found or not yours');
+    if (![ComplaintStatus.RESOLVED, ComplaintStatus.REJECTED].includes(complaint.status)) {
+      throw new BadRequestException('Only resolved or rejected complaints can be reopened');
     }
-
-    if (complaint.status !== ComplaintStatus.RESOLVED) {
-      throw new BadRequestException(
-        'Can only provide feedback for resolved complaints',
-      );
-    }
-
-    complaint.studentRating = feedbackDto.rating;
-    complaint.studentFeedback = feedbackDto.feedback || null;
-
-    await this.complaintRepository.save(complaint);
-
-    return complaint;
-  }
-
-  async reopen(id: string, reopenDto: ReopenComplaintDto, userId: string) {
-    const complaint = await this.complaintRepository.findOne({
-      where: { id, submittedById: userId },
-    });
-
-    if (!complaint) {
-      throw new NotFoundException('Complaint not found or not yours');
-    }
-
-    if (
-      ![ComplaintStatus.RESOLVED, ComplaintStatus.REJECTED].includes(
-        complaint.status,
-      )
-    ) {
-      throw new BadRequestException(
-        'Can only reopen resolved or rejected complaints',
-      );
-    }
-
     if (complaint.reopenCount >= 1) {
-      throw new BadRequestException('Complaint can only be reopened once');
+      throw new BadRequestException('A complaint can only be reopened once');
     }
 
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
-
-    try {
-      const oldStatus = complaint.status;
+    const oldStatus = complaint.status;
+    await this.dataSource.transaction(async (manager) => {
       complaint.status = ComplaintStatus.REOPENED;
       complaint.reopenCount += 1;
       complaint.resolvedAt = null;
-
-      await queryRunner.manager.save(complaint);
-
-      // Create status history
-      const history = this.historyRepository.create({
-        complaintId: id,
-        oldStatus,
-        newStatus: ComplaintStatus.REOPENED,
-        changedById: userId,
-        notes: reopenDto.reason,
-      });
-
-      await queryRunner.manager.save(history);
-
-      await queryRunner.commitTransaction();
-
-      return this.findOne(id);
-    } catch (error) {
-      await queryRunner.rollbackTransaction();
-      throw error;
-    } finally {
-      await queryRunner.release();
-    }
-  }
-
-  async getOverdueComplaints(departmentId?: string) {
-    const queryBuilder = this.complaintRepository
-      .createQueryBuilder('complaint')
-      .leftJoinAndSelect('complaint.submittedBy', 'submittedBy')
-      .leftJoinAndSelect('complaint.department', 'department')
-      .leftJoinAndSelect('complaint.assignedTo', 'assignedTo')
-      .where('complaint.isOverdue = :isOverdue', { isOverdue: true })
-      .andWhere('complaint.status NOT IN (:...statuses)', {
-        statuses: [ComplaintStatus.RESOLVED, ComplaintStatus.CLOSED],
-      });
-
-    if (departmentId) {
-      queryBuilder.andWhere('complaint.departmentId = :departmentId', {
-        departmentId,
-      });
-    }
-
-    return queryBuilder.getMany();
-  }
-
-  async uploadAttachments(
-    id: string,
-    files: Express.Multer.File[],
-    userId: string,
-  ) {
-    const complaint = await this.complaintRepository.findOne({
-      where: { id },
+      await manager.save(complaint);
+      await manager.save(
+        manager.create(ComplaintStatusHistory, {
+          complaintId: id,
+          oldStatus,
+          newStatus: ComplaintStatus.REOPENED,
+          changedById: user.id,
+          notes: dto.reason,
+        }),
+      );
     });
 
-    if (!complaint) {
+    const payload = {
+      title: 'Complaint reopened',
+      message: `"${complaint.title}" was reopened: ${dto.reason}`,
+      type: 'ACTION' as const,
+      relatedEntityType: 'Complaint',
+      relatedEntityId: id,
+    };
+    if (complaint.assignedToId)
+      await this.notifications.notifyUser(complaint.assignedToId, payload);
+    else await this.notifications.notifyDepartment(complaint.departmentId, payload);
+
+    return this.findOne(id, user);
+  }
+
+  // =====================================================================
+  // Attachments
+  // =====================================================================
+
+  async uploadAttachments(id: string, files: Express.Multer.File[], user: AuthUser) {
+    const complaint = await this.complaintRepository.findOne({
+      where: { id },
+      relations: { attachments: true },
+    });
+    if (!complaint || !this.canView(complaint, user)) {
+      this.removeUploadedFiles(files);
       throw new NotFoundException('Complaint not found');
     }
+    if (!files?.length) throw new BadRequestException('No files uploaded');
+    if (complaint.attachments.length + files.length > 10) {
+      this.removeUploadedFiles(files);
+      throw new BadRequestException('A complaint can have at most 10 attachments');
+    }
 
+    return this.saveAttachments(this.dataSource.manager, id, files);
+  }
+
+  /** Resolve an attachment for download after the same visibility check as the complaint. */
+  async getAttachmentFile(id: string, attachmentId: string, user: AuthUser) {
+    const complaint = await this.complaintRepository.findOne({ where: { id } });
+    if (!complaint || !this.canView(complaint, user)) {
+      throw new NotFoundException('Attachment not found');
+    }
+    const attachment = await this.attachmentRepository.findOne({
+      where: { id: attachmentId, complaintId: id },
+    });
+    if (!attachment) throw new NotFoundException('Attachment not found');
+
+    // Defence against path traversal: the stored path must live inside the upload dir.
+    const absolute = path.resolve(attachment.filePath);
+    if (!absolute.startsWith(COMPLAINT_UPLOAD_DIR + path.sep) || !fs.existsSync(absolute)) {
+      throw new NotFoundException('Attachment not found');
+    }
+    return { absolute, attachment };
+  }
+
+  // =====================================================================
+  // Helpers
+  // =====================================================================
+
+  private isStaff(user: AuthUser) {
+    return user.role === UserRole.ADMIN || user.role === UserRole.DEPARTMENT_OFFICER;
+  }
+
+  /** Students & faculty: own complaints. Officers: their department + assigned. Admin: all. */
+  private canView(complaint: Complaint, user: AuthUser) {
+    if (user.role === UserRole.ADMIN) return true;
+    if (complaint.submittedById === user.id) return true;
+    if (user.role === UserRole.DEPARTMENT_OFFICER) {
+      return (
+        complaint.assignedToId === user.id ||
+        (!!user.departmentId && complaint.departmentId === user.departmentId)
+      );
+    }
+    return false;
+  }
+
+  private applyVisibility(
+    qb: ReturnType<Repository<Complaint>['createQueryBuilder']>,
+    user: AuthUser,
+  ) {
+    if (user.role === UserRole.ADMIN) return;
+    if (user.role === UserRole.DEPARTMENT_OFFICER) {
+      qb.andWhere(
+        new Brackets((w) => {
+          w.where('complaint.assignedToId = :uid', { uid: user.id });
+          if (user.departmentId) {
+            w.orWhere('complaint.departmentId = :deptId', { deptId: user.departmentId });
+          }
+        }),
+      );
+      return;
+    }
+    qb.andWhere('complaint.submittedById = :uid', { uid: user.id });
+  }
+
+  /**
+   * Load a complaint for a staff action and enforce department scope:
+   * officers may only act on complaints of their own department (or assigned to them).
+   */
+  private async getForStaffAction(
+    id: string,
+    user: AuthUser,
+    opts: { allowUnrouted?: boolean } = {},
+  ) {
+    if (!this.isStaff(user)) throw new ForbiddenException('Only staff can perform this action');
+
+    const complaint = await this.complaintRepository.findOne({ where: { id } });
+    if (!complaint) throw new NotFoundException('Complaint not found');
+
+    if (user.role === UserRole.DEPARTMENT_OFFICER) {
+      const inScope =
+        complaint.assignedToId === user.id ||
+        (!!user.departmentId && complaint.departmentId === user.departmentId);
+      if (!inScope) {
+        if (!this.canView(complaint, user)) throw new NotFoundException('Complaint not found');
+        throw new ForbiddenException('This complaint belongs to another department');
+      }
+    }
+    if (!opts.allowUnrouted && !complaint.departmentId && user.role !== UserRole.ADMIN) {
+      throw new BadRequestException('Route the complaint to a department first');
+    }
+    return complaint;
+  }
+
+  /** Hide submitter contact details from nobody but keep internal fields off non-staff payloads. */
+  private stripSensitive(complaint: Complaint, user: AuthUser) {
+    if (!this.isStaff(user)) {
+      // Students do not need officers' e-mail addresses or the raw AI confidence internals.
+      if (complaint.assignedTo) {
+        complaint.assignedTo = {
+          id: complaint.assignedTo.id,
+          name: complaint.assignedTo.name,
+        } as User;
+      }
+    }
+    if (complaint.attachments) {
+      complaint.attachments.forEach((a) => {
+        // Never expose server file-system paths.
+        (a as Partial<Attachment>).filePath = undefined;
+      });
+    }
+    return complaint;
+  }
+
+  private async saveAttachments(
+    manager: EntityManager,
+    complaintId: string,
+    files: Express.Multer.File[],
+  ) {
     const attachments = files.map((file) =>
-      this.attachmentRepository.create({
-        fileName: file.originalname,
+      manager.create(Attachment, {
+        fileName: path.basename(file.originalname).slice(0, 255),
         filePath: file.path,
         fileType: file.mimetype,
         fileSize: file.size,
-        complaintId: id,
+        complaintId,
       }),
     );
-
-    await this.attachmentRepository.save(attachments);
-
-    return attachments;
+    const saved = await manager.save(attachments);
+    saved.forEach((a) => ((a as Partial<Attachment>).filePath = undefined));
+    return saved;
   }
 
-  // For AI module to update predictions
-  async updateAiPrediction(
-    id: string,
-    departmentId: string,
-    confidence: number,
-    predictedDepartment: string,
-  ) {
-    const complaint = await this.complaintRepository.findOne({
-      where: { id },
-    });
-
-    if (!complaint) {
-      throw new NotFoundException('Complaint not found');
-    }
-
-    // Only update if no manual department was set
-    if (!complaint.departmentId) {
-      complaint.departmentId = departmentId;
-      complaint.predictedDepartment = predictedDepartment;
-      complaint.aiConfidence = confidence;
-
-      await this.complaintRepository.save(complaint);
-    }
-
-    return complaint;
+  private removeUploadedFiles(files?: Express.Multer.File[]) {
+    files?.forEach((f) => fs.promises.unlink(f.path).catch(() => undefined));
   }
 }

@@ -11,12 +11,7 @@ import {
   Res,
   StreamableFile,
 } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
-  ApiBearerAuth,
-} from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { PastPapersService } from './past-papers.service';
 import { CreatePastPaperDto, QueryPastPapersDto } from './dto';
@@ -34,12 +29,7 @@ export class PastPapersController {
   constructor(private readonly pastPapersService: PastPapersService) {}
 
   @Post()
-  @Roles(
-    UserRole.STUDENT,
-    UserRole.FACULTY,
-    UserRole.DEPARTMENT_OFFICER,
-    UserRole.ADMIN,
-  )
+  @Roles(UserRole.STUDENT, UserRole.FACULTY, UserRole.DEPARTMENT_OFFICER, UserRole.ADMIN)
   @ApiOperation({ summary: 'Upload a past paper (moderated for non-admin)' })
   @ApiResponse({ status: 201, description: 'Past paper created successfully' })
   async create(
@@ -47,11 +37,7 @@ export class PastPapersController {
     @CurrentUser('id') userId: string,
     @CurrentUser('role') userRole: UserRole,
   ) {
-    return this.pastPapersService.create(
-      createPastPaperDto,
-      userId,
-      userRole,
-    );
+    return this.pastPapersService.create(createPastPaperDto, userId, userRole);
   }
 
   @Get()
@@ -74,8 +60,11 @@ export class PastPapersController {
     @CurrentUser('role') userRole: UserRole,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { buffer, filename, fileUrl } =
-      await this.pastPapersService.downloadPdf(id, userId, userRole);
+    const { buffer, filename, fileUrl } = await this.pastPapersService.downloadPdf(
+      id,
+      userId,
+      userRole,
+    );
 
     res.set({
       'Content-Type': 'application/pdf',

@@ -1,4 +1,13 @@
-import { IsUUID, IsDateString, IsString, IsOptional, IsInt, Min, Max } from 'class-validator';
+import {
+  IsUUID,
+  IsDateString,
+  IsString,
+  IsOptional,
+  IsInt,
+  Min,
+  Max,
+  MaxLength,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateRecurringBookingDto {
@@ -23,5 +32,6 @@ export class CreateRecurringBookingDto {
   @ApiPropertyOptional({ example: 'Weekly lab session' })
   @IsOptional()
   @IsString()
+  @MaxLength(500)
   purpose?: string;
 }

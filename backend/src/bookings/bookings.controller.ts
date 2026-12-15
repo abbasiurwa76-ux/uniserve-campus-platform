@@ -1,4 +1,4 @@
-﻿import {
+import {
   Controller,
   Get,
   Post,
@@ -10,12 +10,7 @@
   UseGuards,
   ParseUUIDPipe,
 } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
-  ApiBearerAuth,
-} from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { BookingsService } from './bookings.service';
 import {
   CreateBookingDto,
@@ -42,10 +37,7 @@ export class BookingsController {
   @ApiOperation({ summary: 'Create a new booking' })
   @ApiResponse({ status: 201, description: 'Booking created successfully' })
   @ApiResponse({ status: 409, description: 'Facility already booked at this time' })
-  async create(
-    @Body() createBookingDto: CreateBookingDto,
-    @CurrentUser('id') userId: string,
-  ) {
+  async create(@Body() createBookingDto: CreateBookingDto, @CurrentUser('id') userId: string) {
     return this.bookingsService.create(createBookingDto, userId);
   }
 
@@ -87,8 +79,10 @@ export class BookingsController {
     @Query('facilityId', ParseUUIDPipe) facilityId: string,
     @Query('startDate') startDate: string,
     @Query('endDate') endDate: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('role') userRole: UserRole,
   ) {
-    return this.bookingsService.getCalendar(facilityId, startDate, endDate);
+    return this.bookingsService.getCalendar(facilityId, startDate, endDate, userId, userRole);
   }
 
   @Get('availability')
@@ -102,19 +96,19 @@ export class BookingsController {
     @Query('startTime') startTime: string,
     @Query('endTime') endTime: string,
   ) {
-    return this.bookingsService.checkAvailability(
-      facilityId,
-      startTime,
-      endTime,
-    );
+    return this.bookingsService.checkAvailability(facilityId, startTime, endTime);
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Get booking by ID' })
   @ApiResponse({ status: 200, description: 'Returns booking details' })
   @ApiResponse({ status: 404, description: 'Booking not found' })
-  async findOne(@Param('id', ParseUUIDPipe) id: string) {
-    return this.bookingsService.findOne(id);
+  async findOne(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('role') userRole: UserRole,
+  ) {
+    return this.bookingsService.findOne(id, userId, userRole);
   }
 
   @Patch(':id/approve')

@@ -1,4 +1,4 @@
-﻿import {
+import {
   Injectable,
   NotFoundException,
   BadRequestException,
@@ -20,6 +20,7 @@ import {
   VenueType,
 } from '../common/enums';
 import { CreateEventDto, UpdateEventDto, QueryEventsDto, PayEventDto } from './dto';
+import { NotificationsService } from '../notifications/notifications.service';
 import { AiService } from '../ai/ai.service';
 
 @Injectable()
@@ -31,6 +32,7 @@ export class EventsService {
     private readonly registrationRepository: Repository<EventRegistration>,
     private readonly dataSource: DataSource,
     private readonly aiService: AiService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async create(dto: CreateEventDto, userId: string, userRole: UserRole) {
@@ -53,28 +55,19 @@ export class EventsService {
       reviewedAt = new Date();
       aiReviewNote = 'Auto-approved (admin)';
     } else {
-      const review = await this.aiService.reviewContent(
-        dto.title,
-        dto.description,
-      );
+      const review = await this.aiService.reviewContent(dto.title, dto.description);
       aiSpamScore = review.score;
       aiReviewNote = review.note;
       moderationStatus =
-        review.decision === 'SPAM'
-          ? ModerationStatus.SPAM
-          : ModerationStatus.AI_APPROVED;
+        review.decision === 'SPAM' ? ModerationStatus.SPAM : ModerationStatus.AI_APPROVED;
     }
 
     const isPaid =
-      userRole === UserRole.ADMIN
-        ? Boolean(dto.isPaid) || Number(dto.feeAmount ?? 0) > 0
-        : false;
-    const feeAmount =
-      userRole === UserRole.ADMIN ? Number(dto.feeAmount ?? 0) : 0;
+      userRole === UserRole.ADMIN ? Boolean(dto.isPaid) || Number(dto.feeAmount ?? 0) > 0 : false;
+    const feeAmount = userRole === UserRole.ADMIN ? Number(dto.feeAmount ?? 0) : 0;
     const raastMerchantId =
       userRole === UserRole.ADMIN
-        ? dto.raastMerchantId?.trim() ||
-          (isPaid ? 'UNISERVE-RAAST-001' : null)
+        ? dto.raastMerchantId?.trim() || (isPaid ? 'UNISERVE-RAAST-001' : null)
         : null;
 
     const event = this.eventRepository.create({
@@ -102,19 +95,8 @@ export class EventsService {
     return this.findOne(event.id, userId, userRole);
   }
 
-  async findAll(
-    query: QueryEventsDto,
-    userId?: string,
-    userRole?: UserRole,
-  ) {
-    const {
-      page = 1,
-      limit = 10,
-      status,
-      search,
-      sortBy = 'startTime',
-      sortOrder = 'ASC',
-    } = query;
+  async findAll(query: QueryEventsDto, userId?: string, userRole?: UserRole) {
+    const { page = 1, limit = 10, status, search, sortBy = 'startTime', sortOrder = 'ASC' } = query;
 
     const qb = this.eventRepository
       .createQueryBuilder('event')
@@ -123,10 +105,10 @@ export class EventsService {
     if (userRole === UserRole.ADMIN) {
       // all
     } else if (userId) {
-      qb.andWhere(
-        '(event.moderationStatus = :approved OR event.createdById = :userId)',
-        { approved: ModerationStatus.APPROVED, userId },
-      );
+      qb.andWhere('(event.moderationStatus = :approved OR event.createdById = :userId)', {
+        approved: ModerationStatus.APPROVED,
+        userId,
+      });
     } else {
       qb.andWhere('event.moderationStatus = :approved', {
         approved: ModerationStatus.APPROVED,
@@ -185,22 +167,14 @@ export class EventsService {
     const registrationCount = await this.registrationRepository.count({
       where: {
         eventId: id,
-        status: In([
-          EventRegistrationStatus.REGISTERED,
-          EventRegistrationStatus.WAITLISTED,
-        ]),
+        status: In([EventRegistrationStatus.REGISTERED, EventRegistrationStatus.WAITLISTED]),
       },
     });
 
     return { ...event, registrationCount };
   }
 
-  async update(
-    id: string,
-    dto: UpdateEventDto,
-    userId: string,
-    userRole: UserRole,
-  ) {
+  async update(id: string, dto: UpdateEventDto, userId: string, userRole: UserRole) {
     const event = await this.eventRepository.findOne({ where: { id } });
     if (!event) {
       throw new NotFoundException('Event not found');
@@ -252,12 +226,7 @@ export class EventsService {
   }
 
   async cancel(id: string, userId: string, userRole: UserRole) {
-    return this.update(
-      id,
-      { status: EventStatus.CANCELLED },
-      userId,
-      userRole,
-    );
+    return this.update(id, { status: EventStatus.CANCELLED }, userId, userRole);
   }
 
   async remove(id: string, userId: string, userRole: UserRole) {
@@ -281,28 +250,18 @@ export class EventsService {
     }
 
     if (event.moderationStatus !== ModerationStatus.APPROVED) {
-      throw new BadRequestException(
-        'Cannot register for an event that is not approved',
-      );
+      throw new BadRequestException('Cannot register for an event that is not approved');
     }
 
-    if (
-      event.status === EventStatus.CANCELLED ||
-      event.status === EventStatus.COMPLETED
-    ) {
-      throw new BadRequestException(
-        'Cannot register for a cancelled or completed event',
-      );
+    if (event.status === EventStatus.CANCELLED || event.status === EventStatus.COMPLETED) {
+      throw new BadRequestException('Cannot register for a cancelled or completed event');
     }
 
     const existing = await this.registrationRepository.findOne({
       where: { eventId, userId },
     });
 
-    if (
-      existing &&
-      existing.status !== EventRegistrationStatus.CANCELLED
-    ) {
+    if (existing && existing.status !== EventRegistrationStatus.CANCELLED) {
       throw new ConflictException('Already registered for this event');
     }
 
@@ -369,11 +328,7 @@ export class EventsService {
     }
   }
 
-  async submitPayment(
-    eventId: string,
-    userId: string,
-    dto: PayEventDto,
-  ) {
+  async submitPayment(eventId: string, userId: string, dto: PayEventDto) {
     const registration = await this.registrationRepository.findOne({
       where: { eventId, userId },
       relations: { event: true },
@@ -386,11 +341,7 @@ export class EventsService {
     return this.applyRaastPayment(registration, dto.raastReference.trim());
   }
 
-  async simulateRaast(
-    regId: string,
-    userId: string,
-    userRole: UserRole,
-  ) {
+  async simulateRaast(regId: string, userId: string, userRole: UserRole) {
     const registration = await this.registrationRepository.findOne({
       where: { id: regId },
       relations: { event: true },
@@ -400,10 +351,7 @@ export class EventsService {
       throw new NotFoundException('Registration not found');
     }
 
-    if (
-      registration.userId !== userId &&
-      userRole !== UserRole.ADMIN
-    ) {
+    if (registration.userId !== userId && userRole !== UserRole.ADMIN) {
       throw new ForbiddenException(
         'Only the registration owner or an admin can simulate Raast payment',
       );
@@ -413,10 +361,7 @@ export class EventsService {
     return this.applyRaastPayment(registration, raastReference);
   }
 
-  async approvePayment(
-    regId: string,
-    adminId: string,
-  ) {
+  async approvePayment(regId: string, adminId: string) {
     const registration = await this.registrationRepository.findOne({
       where: { id: regId },
       relations: { event: true, user: true },
@@ -427,9 +372,7 @@ export class EventsService {
     }
 
     if (registration.status !== EventRegistrationStatus.AWAITING_APPROVAL) {
-      throw new BadRequestException(
-        'Only registrations awaiting approval can be approved',
-      );
+      throw new BadRequestException('Only registrations awaiting approval can be approved');
     }
 
     if (registration.paymentStatus !== PaymentStatus.PAID) {
@@ -443,13 +386,8 @@ export class EventsService {
       },
     });
 
-    if (
-      registration.event &&
-      registeredCount >= registration.event.capacity
-    ) {
-      throw new BadRequestException(
-        'Event is at capacity; cannot approve this payment',
-      );
+    if (registration.event && registeredCount >= registration.event.capacity) {
+      throw new BadRequestException('Event is at capacity; cannot approve this payment');
     }
 
     registration.status = EventRegistrationStatus.REGISTERED;
@@ -459,7 +397,15 @@ export class EventsService {
       registration.barcode = this.generateBarcode();
     }
 
-    return this.registrationRepository.save(registration);
+    const saved = await this.registrationRepository.save(registration);
+    await this.notifications.notifyUser(registration.userId, {
+      title: 'Payment verified',
+      message: `You are registered for "${registration.event?.title ?? 'the event'}". Download your entry slip from Events.`,
+      type: 'SUCCESS',
+      relatedEntityType: 'EventRegistration',
+      relatedEntityId: registration.id,
+    });
+    return saved;
   }
 
   async rejectPayment(regId: string) {
@@ -483,7 +429,15 @@ export class EventsService {
 
     registration.status = EventRegistrationStatus.CANCELLED;
     registration.paymentStatus = PaymentStatus.FAILED;
-    return this.registrationRepository.save(registration);
+    const saved = await this.registrationRepository.save(registration);
+    await this.notifications.notifyUser(registration.userId, {
+      title: 'Payment not verified',
+      message: `Your payment for "${registration.event?.title ?? 'the event'}" could not be verified, so the registration was cancelled.`,
+      type: 'WARNING',
+      relatedEntityType: 'EventRegistration',
+      relatedEntityId: registration.id,
+    });
+    return saved;
   }
 
   async getPendingPayments() {
@@ -508,13 +462,8 @@ export class EventsService {
       throw new NotFoundException('Registration not found');
     }
 
-    if (
-      registration.userId !== userId &&
-      userRole !== UserRole.ADMIN
-    ) {
-      throw new ForbiddenException(
-        'Only the registration owner or an admin can download the slip',
-      );
+    if (registration.userId !== userId && userRole !== UserRole.ADMIN) {
+      throw new ForbiddenException('Only the registration owner or an admin can download the slip');
     }
 
     if (registration.status !== EventRegistrationStatus.REGISTERED) {
@@ -552,8 +501,7 @@ export class EventsService {
       throw new BadRequestException('Registration is already cancelled');
     }
 
-    const wasRegistered =
-      registration.status === EventRegistrationStatus.REGISTERED;
+    const wasRegistered = registration.status === EventRegistrationStatus.REGISTERED;
     registration.status = EventRegistrationStatus.CANCELLED;
     await this.registrationRepository.save(registration);
 
@@ -568,8 +516,7 @@ export class EventsService {
 
       if (nextWaitlisted) {
         const event =
-          registration.event ||
-          (await this.eventRepository.findOne({ where: { id: eventId } }));
+          registration.event || (await this.eventRepository.findOne({ where: { id: eventId } }));
 
         if (event && this.isPaidEvent(event)) {
           nextWaitlisted.status = EventRegistrationStatus.PAYMENT_PENDING;
@@ -594,11 +541,7 @@ export class EventsService {
     return { message: 'Registration cancelled successfully' };
   }
 
-  async getRegistrations(
-    eventId: string,
-    userId: string,
-    userRole: UserRole,
-  ) {
+  async getRegistrations(eventId: string, userId: string, userRole: UserRole) {
     const event = await this.eventRepository.findOne({
       where: { id: eventId },
     });
@@ -608,9 +551,7 @@ export class EventsService {
     }
 
     if (event.createdById !== userId && userRole !== UserRole.ADMIN) {
-      throw new ForbiddenException(
-        'Only the organizer or an admin can view registrations',
-      );
+      throw new ForbiddenException('Only the organizer or an admin can view registrations');
     }
 
     return this.registrationRepository.find({
@@ -620,12 +561,7 @@ export class EventsService {
     });
   }
 
-  async getTicket(
-    eventId: string,
-    regId: string,
-    userId: string,
-    userRole: UserRole,
-  ) {
+  async getTicket(eventId: string, regId: string, userId: string, userRole: UserRole) {
     const registration = await this.registrationRepository.findOne({
       where: { id: regId, eventId },
       relations: { user: true, event: true },
@@ -635,13 +571,8 @@ export class EventsService {
       throw new NotFoundException('Registration not found');
     }
 
-    if (
-      registration.userId !== userId &&
-      userRole !== UserRole.ADMIN
-    ) {
-      throw new ForbiddenException(
-        'Only the registration owner or an admin can view the ticket',
-      );
+    if (registration.userId !== userId && userRole !== UserRole.ADMIN) {
+      throw new ForbiddenException('Only the registration owner or an admin can view the ticket');
     }
 
     if (!registration.barcode) {
@@ -693,10 +624,7 @@ export class EventsService {
     });
   }
 
-  private async applyRaastPayment(
-    registration: EventRegistration,
-    raastReference: string,
-  ) {
+  private async applyRaastPayment(registration: EventRegistration, raastReference: string) {
     if (registration.status === EventRegistrationStatus.CANCELLED) {
       throw new BadRequestException('Registration is cancelled');
     }
@@ -710,15 +638,11 @@ export class EventsService {
     }
 
     if (registration.status === EventRegistrationStatus.WAITLISTED) {
-      throw new BadRequestException(
-        'You are on the waitlist; payment is not required yet',
-      );
+      throw new BadRequestException('You are on the waitlist; payment is not required yet');
     }
 
     if (registration.status !== EventRegistrationStatus.PAYMENT_PENDING) {
-      throw new BadRequestException(
-        'Registration is not awaiting payment',
-      );
+      throw new BadRequestException('Registration is not awaiting payment');
     }
 
     const event = registration.event;
@@ -773,12 +697,7 @@ export class EventsService {
         .fillColor('#000000')
         .text('UniServe Event Registration Slip', { align: 'center' });
       doc.moveDown(0.2);
-      doc
-        .strokeColor('#1a365d')
-        .lineWidth(1.5)
-        .moveTo(50, doc.y)
-        .lineTo(545, doc.y)
-        .stroke();
+      doc.strokeColor('#1a365d').lineWidth(1.5).moveTo(50, doc.y).lineTo(545, doc.y).stroke();
       doc.moveDown(1.2);
 
       doc.fontSize(12).fillColor('#111');
@@ -800,9 +719,7 @@ export class EventsService {
       doc.text(
         `Start: ${event?.startTime ? new Date(event.startTime).toLocaleString('en-PK') : '—'}`,
       );
-      doc.text(
-        `End: ${event?.endTime ? new Date(event.endTime).toLocaleString('en-PK') : '—'}`,
-      );
+      doc.text(`End: ${event?.endTime ? new Date(event.endTime).toLocaleString('en-PK') : '—'}`);
       doc.moveDown(1);
 
       doc.fontSize(12).text('Registration & Payment', { underline: true });
@@ -815,9 +732,7 @@ export class EventsService {
         doc.text(`Raast Reference: ${registration.raastReference}`);
       }
       if (registration.amountPaid != null) {
-        doc.text(
-          `Amount Paid: PKR ${Number(registration.amountPaid).toFixed(2)}`,
-        );
+        doc.text(`Amount Paid: PKR ${Number(registration.amountPaid).toFixed(2)}`);
       }
       doc.text(`Barcode: ${registration.barcode ?? '—'}`);
       doc.text(`Issued: ${issuedAt}`);
@@ -838,33 +753,23 @@ export class EventsService {
       }
 
       doc.moveDown(3);
-      doc
-        .fontSize(9)
-        .fillColor('#888888')
-        .text('Official UniServe Slip', {
-          align: 'center',
-        });
+      doc.fontSize(9).fillColor('#888888').text('Official UniServe Slip', {
+        align: 'center',
+      });
       doc
         .fontSize(8)
         .fillColor('#aaaaaa')
-        .text(
-          'This document confirms registration. Present barcode at the venue entrance.',
-          { align: 'center' },
-        );
+        .text('This document confirms registration. Present barcode at the venue entrance.', {
+          align: 'center',
+        });
 
       doc.end();
     });
   }
 
-  private assertCanManage(
-    event: CampusEvent,
-    userId: string,
-    userRole: UserRole,
-  ) {
+  private assertCanManage(event: CampusEvent, userId: string, userRole: UserRole) {
     if (event.createdById !== userId && userRole !== UserRole.ADMIN) {
-      throw new ForbiddenException(
-        'Only the organizer or an admin can manage this event',
-      );
+      throw new ForbiddenException('Only the organizer or an admin can manage this event');
     }
   }
 }

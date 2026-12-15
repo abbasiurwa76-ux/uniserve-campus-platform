@@ -65,9 +65,7 @@ export class EventPayments1702800000000 implements MigrationInterface {
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "idx_event_registrations_payment_status"`,
-    );
+    await queryRunner.query(`DROP INDEX IF EXISTS "idx_event_registrations_payment_status"`);
 
     await queryRunner.query(`
       ALTER TABLE "event_registrations"

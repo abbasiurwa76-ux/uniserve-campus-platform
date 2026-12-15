@@ -1,8 +1,4 @@
-import {
-  Injectable,
-  NotFoundException,
-  ForbiddenException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { TeacherReview } from '../database/entities/teacher-review.entity';
@@ -25,9 +21,7 @@ export class TeacherReviewsService {
     );
 
     const moderationStatus =
-      reviewResult.decision === 'SPAM'
-        ? ModerationStatus.SPAM
-        : ModerationStatus.AI_APPROVED;
+      reviewResult.decision === 'SPAM' ? ModerationStatus.SPAM : ModerationStatus.AI_APPROVED;
 
     const review = this.reviewRepository.create({
       ...dto,
@@ -41,11 +35,7 @@ export class TeacherReviewsService {
     return this.findOne(review.id, studentId, UserRole.STUDENT);
   }
 
-  async findAll(
-    query: QueryTeacherReviewsDto,
-    userId?: string,
-    userRole?: UserRole,
-  ) {
+  async findAll(query: QueryTeacherReviewsDto, userId?: string, userRole?: UserRole) {
     const {
       page = 1,
       limit = 10,
@@ -61,10 +51,10 @@ export class TeacherReviewsService {
     if (userRole === UserRole.ADMIN) {
       // admin sees all
     } else if (userId) {
-      qb.andWhere(
-        '(review.moderationStatus = :approved OR review.studentId = :userId)',
-        { approved: ModerationStatus.APPROVED, userId },
-      );
+      qb.andWhere('(review.moderationStatus = :approved OR review.studentId = :userId)', {
+        approved: ModerationStatus.APPROVED,
+        userId,
+      });
     } else {
       qb.andWhere('review.moderationStatus = :approved', {
         approved: ModerationStatus.APPROVED,
@@ -158,9 +148,7 @@ export class TeacherReviewsService {
     }
 
     if (review.studentId !== userId && userRole !== UserRole.ADMIN) {
-      throw new ForbiddenException(
-        'Only the author or an admin can delete this review',
-      );
+      throw new ForbiddenException('Only the author or an admin can delete this review');
     }
 
     await this.reviewRepository.remove(review);

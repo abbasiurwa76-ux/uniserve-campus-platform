@@ -1,11 +1,4 @@
-import {
-  IsString,
-  IsOptional,
-  IsEnum,
-  IsUUID,
-  MinLength,
-  MaxLength,
-} from 'class-validator';
+import { IsString, IsOptional, IsEnum, IsUUID, MinLength, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Priority } from '../../common/enums';
 
@@ -17,8 +10,7 @@ export class CreateMaintenanceDto {
   title: string;
 
   @ApiProperty({
-    example:
-      'Projector does not power on. Needs replacement or repair.',
+    example: 'Projector does not power on. Needs replacement or repair.',
   })
   @IsString()
   @MinLength(10)
