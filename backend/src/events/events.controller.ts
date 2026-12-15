@@ -21,6 +21,7 @@ import {
   QueryEventsDto,
   PayEventDto,
   RegisterEventDto,
+  RejectPaymentDto,
 } from './dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -103,8 +104,8 @@ export class EventsController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: 'Reject paid registration (admin)' })
   @ApiResponse({ status: 200, description: 'Registration cancelled; payment FAILED' })
-  async rejectPayment(@Param('regId', ParseUUIDPipe) regId: string) {
-    return this.eventsService.rejectPayment(regId);
+  async rejectPayment(@Param('regId', ParseUUIDPipe) regId: string, @Body() dto: RejectPaymentDto) {
+    return this.eventsService.rejectPayment(regId, dto.reason);
   }
 
   @Get('registrations/:regId/slip')

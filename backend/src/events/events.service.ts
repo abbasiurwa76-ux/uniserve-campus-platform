@@ -246,7 +246,29 @@ export class EventsService {
   }
 
   async cancel(id: string, userId: string, userRole: UserRole) {
-    return this.update(id, { status: EventStatus.CANCELLED }, userId, userRole);
+    const before = await this.eventRepository.findOne({ where: { id } });
+    const updated = await this.update(id, { status: EventStatus.CANCELLED }, userId, userRole);
+    if (before && before.status !== EventStatus.CANCELLED) {
+      // Tell everyone holding a seat or on the waitlist.
+      const regs = await this.registrationRepository.find({
+        where: {
+          eventId: id,
+          status: In([...SEAT_HOLDING_STATUSES, EventRegistrationStatus.WAITLISTED]),
+        },
+      });
+      const paid = Number(before.feeAmount ?? 0) > 0;
+      await this.notifications.notifyUsers(
+        regs.map((r) => r.userId),
+        {
+          title: 'Event cancelled',
+          message: `"${before.title}" has been cancelled by the organiser.${paid ? ' If you paid, contact the organiser for a refund.' : ''}`,
+          type: 'WARNING',
+          relatedEntityType: 'CampusEvent',
+          relatedEntityId: id,
+        },
+      );
+    }
+    return updated;
   }
 
   async remove(id: string, userId: string, userRole: UserRole) {
@@ -432,7 +454,7 @@ export class EventsService {
     return saved;
   }
 
-  async rejectPayment(regId: string) {
+  async rejectPayment(regId: string, reason?: string) {
     const registration = await this.registrationRepository.findOne({
       where: { id: regId },
       relations: { event: true, user: true },
@@ -456,7 +478,7 @@ export class EventsService {
     const saved = await this.registrationRepository.save(registration);
     await this.notifications.notifyUser(registration.userId, {
       title: 'Payment not verified',
-      message: `Your payment for "${registration.event?.title ?? 'the event'}" could not be verified, so the registration was cancelled.`,
+      message: `Your payment for "${registration.event?.title ?? 'the event'}" could not be verified, so the registration was cancelled and the seats released.${reason ? ` Reason: ${reason}` : ''} You can book again with a correct transaction ID.`,
       type: 'WARNING',
       relatedEntityType: 'EventRegistration',
       relatedEntityId: registration.id,

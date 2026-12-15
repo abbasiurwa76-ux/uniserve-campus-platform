@@ -373,6 +373,7 @@ export type ModerationContentType =
   | 'teacher-review'
   | 'maintenance'
   | 'event'
+  | 'ride-post'
 
 export interface ModerationQueueItem {
   type: ModerationContentType
