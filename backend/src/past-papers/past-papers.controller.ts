@@ -14,7 +14,7 @@ import {
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { PastPapersService } from './past-papers.service';
-import { CreatePastPaperDto, QueryPastPapersDto } from './dto';
+import { CreatePaperCommentDto, CreatePastPaperDto, QueryPastPapersDto } from './dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -52,27 +52,58 @@ export class PastPapersController {
   }
 
   @Get(':id/download')
-  @ApiOperation({ summary: 'Download past paper as generated PDF' })
-  @ApiResponse({ status: 200, description: 'PDF file stream' })
+  @ApiOperation({ summary: 'Download the uploaded paper file (image or PDF)' })
+  @ApiResponse({ status: 200, description: 'File stream' })
   async download(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('id') userId: string,
     @CurrentUser('role') userRole: UserRole,
+    @Query('inline') inline: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { buffer, filename, fileUrl } = await this.pastPapersService.downloadPdf(
+    const { buffer, filename, mime } = await this.pastPapersService.downloadFile(
       id,
       userId,
       userRole,
     );
-
     res.set({
-      'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="${filename}"`,
-      'X-File-Url': fileUrl || '',
+      'Content-Type': mime,
+      'Content-Disposition': `${inline === 'true' ? 'inline' : 'attachment'}; filename="${filename}"`,
+      'X-Content-Type-Options': 'nosniff',
     });
-
     return new StreamableFile(buffer);
+  }
+
+  @Get(':id/comments')
+  @ApiOperation({ summary: 'Questions and comments on a past paper' })
+  async listComments(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('role') userRole: UserRole,
+  ) {
+    return this.pastPapersService.listComments(id, userId, userRole);
+  }
+
+  @Post(':id/comments')
+  @ApiOperation({ summary: 'Ask a question or leave a comment on a past paper' })
+  async addComment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreatePaperCommentDto,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('role') userRole: UserRole,
+  ) {
+    return this.pastPapersService.addComment(id, dto, userId, userRole);
+  }
+
+  @Delete(':id/comments/:commentId')
+  @ApiOperation({ summary: 'Delete a comment (author or admin)' })
+  async removeComment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('commentId', ParseUUIDPipe) commentId: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('role') userRole: UserRole,
+  ) {
+    return this.pastPapersService.removeComment(id, commentId, userId, userRole);
   }
 
   @Get(':id')

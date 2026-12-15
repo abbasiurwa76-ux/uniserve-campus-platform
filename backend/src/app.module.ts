@@ -30,6 +30,7 @@ import { FacilitiesModule } from './facilities/facilities.module';
 import { ModerationModule } from './moderation/moderation.module';
 import { LostFoundModule } from './lost-found/lost-found.module';
 import { TransportModule } from './transport/transport.module';
+import { CommuteModule } from './commute/commute.module';
 
 @Module({
   imports: [
@@ -78,6 +79,7 @@ import { TransportModule } from './transport/transport.module';
     EventsModule,
     LostFoundModule,
     TransportModule,
+    CommuteModule,
     AnnouncementsModule,
     PastPapersModule,
     TeacherReviewsModule,

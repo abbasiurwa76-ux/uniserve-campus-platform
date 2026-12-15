@@ -1,499 +1,589 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react'
-import {
-  addMonths,
-  eachDayOfInterval,
-  endOfMonth,
-  endOfWeek,
-  format,
-  isSameDay,
-  isSameMonth,
-  startOfMonth,
-  startOfWeek,
-} from 'date-fns'
-import { Calendar, List } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { addDays, addMinutes, format, isSameDay, startOfDay } from 'date-fns'
+import { Building2, CalendarDays, CheckCircle2, Clock, Plus, Users, XCircle } from 'lucide-react'
 import { bookingsApi, facilitiesApi, getErrorMessage } from '@/api'
 import { useAppDispatch } from '@/store/hooks'
 import { addToast } from '@/store/uiSlice'
-import { STATUS_COLORS } from '@/utils/constants'
 import type { Booking, Facility } from '@/types'
+import type { BookingStatus } from '@/utils/constants'
 import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
 import { Textarea } from '@/components/ui/Textarea'
 import { Select } from '@/components/ui/Select'
-import { DateTimePicker } from '@/components/ui/DateTimePicker'
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card'
+import { Card } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
 import { Modal } from '@/components/ui/Modal'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
+import { SkeletonCard } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
 
-type ViewMode = 'list' | 'calendar'
-
-function facilityOptionLabel(f: Facility): string {
-  const place = f.location || f.building || f.roomNumber
-  return place ? `${f.name} (${place})` : f.name
+/** How each status reads to the person who booked. */
+const STATUS_META: Record<BookingStatus, { label: string; variant: 'warning' | 'success' | 'danger' | 'default' }> = {
+  PENDING: { label: 'Awaiting approval', variant: 'warning' },
+  APPROVED: { label: 'Confirmed', variant: 'success' },
+  REJECTED: { label: 'Rejected', variant: 'danger' },
+  CANCELLED: { label: 'Cancelled', variant: 'default' },
 }
 
-function statusDotClass(status: string): string {
-  if (status === 'APPROVED') return 'bg-green-500'
-  if (status === 'PENDING') return 'bg-amber-500'
-  if (status === 'REJECTED') return 'bg-red-500'
-  return 'bg-gray-400'
-}
+type Tab = 'upcoming' | 'past'
 
 export function BookingsPage() {
   const dispatch = useAppDispatch()
-  const [items, setItems] = useState<Booking[]>([])
-  const [facilities, setFacilities] = useState<Facility[]>([])
-  const [loading, setLoading] = useState(true)
-  const [submitting, setSubmitting] = useState(false)
+  const queryClient = useQueryClient()
+  const [tab, setTab] = useState<Tab>('upcoming')
   const [showForm, setShowForm] = useState(false)
-  const [view, setView] = useState<ViewMode>('list')
-  const [monthCursor, setMonthCursor] = useState(() => startOfMonth(new Date()))
-  const [selectedDay, setSelectedDay] = useState(() => new Date())
-  const [detailBooking, setDetailBooking] = useState<Booking | null>(null)
-  const [form, setForm] = useState({
-    facilityId: '',
-    startTime: '',
-    endTime: '',
-    purpose: '',
+  const [cancelling, setCancelling] = useState<Booking | null>(null)
+
+  const bookings = useQuery({
+    queryKey: ['bookings', 'mine'],
+    queryFn: () => bookingsApi.getAll({ page: 1, limit: 100 }),
   })
 
-  const load = async () => {
-    setLoading(true)
-    try {
-      const [bookingsRes, facilitiesList] = await Promise.all([
-        bookingsApi.getAll({ page: 1, limit: 100 }),
-        facilitiesApi.getAll(true).catch(() => [] as Facility[]),
-      ])
-      setItems(bookingsRes.data ?? [])
-      setFacilities(facilitiesList)
-      if (facilitiesList.length && !form.facilityId) {
-        setForm((f) => ({ ...f, facilityId: facilitiesList[0].id }))
-      }
-    } catch (error) {
-      dispatch(addToast({ type: 'error', message: getErrorMessage(error) }))
-    } finally {
-      setLoading(false)
-    }
-  }
+  const cancel = useMutation({
+    mutationFn: (id: string) => bookingsApi.cancel(id),
+    onSuccess: () => {
+      dispatch(addToast({ type: 'success', message: 'Booking cancelled' }))
+      setCancelling(null)
+      queryClient.invalidateQueries({ queryKey: ['bookings'] })
+    },
+    onError: (e) => dispatch(addToast({ type: 'error', message: getErrorMessage(e) })),
+  })
 
-  useEffect(() => {
-    load()
-  }, [])
-
-  const calendarDays = useMemo(() => {
-    const start = startOfWeek(startOfMonth(monthCursor))
-    const end = endOfWeek(endOfMonth(monthCursor))
-    return eachDayOfInterval({ start, end })
-  }, [monthCursor])
-
-  const bookingsByDay = useMemo(() => {
-    const map = new Map<string, Booking[]>()
-    items.forEach((booking) => {
-      const key = format(new Date(booking.startTime), 'yyyy-MM-dd')
-      const list = map.get(key) ?? []
-      list.push(booking)
-      map.set(key, list)
-    })
-    return map
-  }, [items])
-
-  const selectedDayKey = format(selectedDay, 'yyyy-MM-dd')
-  const selectedDayBookings = useMemo(() => {
-    const list = bookingsByDay.get(selectedDayKey) ?? []
-    return [...list].sort(
-      (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
+  const now = new Date()
+  const items = bookings.data?.data ?? []
+  const visible = items
+    .filter((b) => (tab === 'upcoming' ? new Date(b.endTime) >= now : new Date(b.endTime) < now))
+    .sort((a, b) =>
+      tab === 'upcoming'
+        ? +new Date(a.startTime) - +new Date(b.startTime)
+        : +new Date(b.startTime) - +new Date(a.startTime)
     )
-  }, [bookingsByDay, selectedDayKey])
-
-  const goToday = () => {
-    const today = new Date()
-    setMonthCursor(startOfMonth(today))
-    setSelectedDay(today)
-  }
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!form.facilityId) {
-      dispatch(addToast({ type: 'error', message: 'Select a facility' }))
-      return
-    }
-    if (!form.startTime || !form.endTime) {
-      dispatch(addToast({ type: 'error', message: 'Start and end times are required' }))
-      return
-    }
-    if (new Date(form.endTime) <= new Date(form.startTime)) {
-      dispatch(addToast({ type: 'error', message: 'End time must be after start time' }))
-      return
-    }
-    if (!form.purpose.trim() || form.purpose.trim().length < 5) {
-      dispatch(addToast({ type: 'error', message: 'Purpose must be at least 5 characters' }))
-      return
-    }
-
-    setSubmitting(true)
-    try {
-      await bookingsApi.create({
-        facilityId: form.facilityId,
-        startTime: new Date(form.startTime).toISOString(),
-        endTime: new Date(form.endTime).toISOString(),
-        purpose: form.purpose.trim(),
-      })
-      dispatch(addToast({ type: 'success', message: 'Booking requested' }))
-      setForm((f) => ({ ...f, startTime: '', endTime: '', purpose: '' }))
-      setShowForm(false)
-      await load()
-    } catch (error) {
-      dispatch(addToast({ type: 'error', message: getErrorMessage(error) }))
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  const facilityOptions =
-    facilities.length > 0
-      ? facilities.map((f) => ({ value: f.id, label: facilityOptionLabel(f) }))
-      : [{ value: '', label: 'No facilities loaded — enter UUID below' }]
+  const pendingCount = items.filter((b) => b.status === 'PENDING' && new Date(b.endTime) >= now).length
 
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-[var(--text-primary)]">Bookings</h1>
-          <p className="text-[var(--text-secondary)]">Reserve campus facilities</p>
+          <p className="text-[var(--text-secondary)]">
+            Book a room or facility. Requests are confirmed once an admin approves them.
+          </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant={view === 'list' ? 'primary' : 'secondary'}
-            onClick={() => setView('list')}
-          >
-            <List className="w-4 h-4 mr-1" />
-            List
-          </Button>
-          <Button
-            size="sm"
-            variant={view === 'calendar' ? 'primary' : 'secondary'}
-            onClick={() => setView('calendar')}
-          >
-            <Calendar className="w-4 h-4 mr-1" />
-            Calendar
-          </Button>
-          <Button onClick={() => setShowForm((v) => !v)}>
-            {showForm ? 'Cancel' : 'New booking'}
-          </Button>
-        </div>
+        <Button onClick={() => setShowForm(true)}>
+          <Plus className="mr-2 h-4 w-4" /> Book a facility
+        </Button>
       </header>
 
-      {showForm && (
-        <section aria-label="Request booking">
-          <Card>
-            <CardHeader>
-              <CardTitle>Request booking</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-                {facilities.length > 0 ? (
-                  <Select
-                    id="booking-facility"
-                    label="Facility"
-                    options={facilityOptions}
-                    value={form.facilityId}
-                    onChange={(e) => setForm((f) => ({ ...f, facilityId: e.target.value }))}
-                  />
-                ) : (
-                  <Input
-                    id="booking-facility-id"
-                    label="Facility ID"
-                    required
-                    placeholder="UUID of facility"
-                    value={form.facilityId}
-                    onChange={(e) => setForm((f) => ({ ...f, facilityId: e.target.value }))}
-                  />
-                )}
-                <DateTimePicker
-                  id="booking-start"
-                  label="Start"
-                  required
-                  value={form.startTime}
-                  onChange={(startTime) => setForm((f) => ({ ...f, startTime }))}
-                />
-                <DateTimePicker
-                  id="booking-end"
-                  label="End"
-                  required
-                  value={form.endTime}
-                  min={form.startTime || undefined}
-                  onChange={(endTime) => setForm((f) => ({ ...f, endTime }))}
-                />
-                <Textarea
-                  id="booking-purpose"
-                  label="Purpose"
-                  required
-                  minLength={5}
-                  rows={3}
-                  value={form.purpose}
-                  onChange={(e) => setForm((f) => ({ ...f, purpose: e.target.value }))}
-                />
-                <Button type="submit" loading={submitting}>
-                  Submit request
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
-        </section>
-      )}
-
-      {loading ? (
-        <div className="flex justify-center py-12">
-          <LoadingSpinner />
-        </div>
-      ) : view === 'calendar' ? (
-        <section
-          aria-label="Bookings calendar"
-          className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4"
-        >
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  aria-label="Previous month"
-                  onClick={() => setMonthCursor((m) => addMonths(m, -1))}
-                >
-                  Previous
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  aria-label="Next month"
-                  onClick={() => setMonthCursor((m) => addMonths(m, 1))}
-                >
-                  Next
-                </Button>
-                <Button size="sm" variant="secondary" onClick={goToday}>
-                  Today
-                </Button>
-              </div>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-                {format(monthCursor, 'MMMM yyyy')}
-              </h2>
-            </div>
-
-            <Card className="overflow-x-auto p-2">
-              <table
-                className="w-full min-w-[640px] border-collapse table-fixed"
-                role="grid"
-                aria-label={`${format(monthCursor, 'MMMM yyyy')} calendar`}
-              >
-                <thead>
-                  <tr role="row">
-                    {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
-                      <th
-                        key={day}
-                        scope="col"
-                        role="columnheader"
-                        className="p-2 text-xs font-medium text-[var(--text-tertiary)]"
-                      >
-                        {day}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {Array.from({ length: calendarDays.length / 7 }).map((_, weekIdx) => (
-                    <tr key={weekIdx} role="row">
-                      {calendarDays.slice(weekIdx * 7, weekIdx * 7 + 7).map((day) => {
-                        const key = format(day, 'yyyy-MM-dd')
-                        const dayBookings = bookingsByDay.get(key) ?? []
-                        const isToday = isSameDay(day, new Date())
-                        const isSelected = isSameDay(day, selectedDay)
-                        const inMonth = isSameMonth(day, monthCursor)
-
-                        return (
-                          <td
-                            key={key}
-                            role="gridcell"
-                            aria-selected={isSelected}
-                            className={cn(
-                              'align-top border border-[var(--border-color)] p-1 h-24',
-                              !inMonth && 'bg-[var(--bg-tertiary)]/40'
-                            )}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => setSelectedDay(day)}
-                              className={cn(
-                                'w-full h-full text-left rounded-md p-1.5 transition-colors',
-                                'hover:bg-[var(--bg-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary',
-                                isSelected && 'bg-brand-primary/10',
-                                isToday && 'ring-2 ring-brand-primary ring-inset'
-                              )}
-                              aria-label={`${format(day, 'MMMM d, yyyy')}${
-                                dayBookings.length
-                                  ? `, ${dayBookings.length} booking${dayBookings.length === 1 ? '' : 's'}`
-                                  : ''
-                              }`}
-                            >
-                              <span
-                                className={cn(
-                                  'inline-flex items-center justify-center w-7 h-7 text-xs font-medium rounded-full',
-                                  isToday
-                                    ? 'bg-brand-primary text-white'
-                                    : 'text-[var(--text-secondary)]'
-                                )}
-                              >
-                                {format(day, 'd')}
-                              </span>
-                              {dayBookings.length > 0 && (
-                                <span
-                                  className="mt-2 flex flex-wrap gap-1"
-                                  aria-hidden="true"
-                                >
-                                  {dayBookings.slice(0, 4).map((b) => (
-                                    <span
-                                      key={b.id}
-                                      className={cn(
-                                        'w-1.5 h-1.5 rounded-full',
-                                        statusDotClass(b.status)
-                                      )}
-                                    />
-                                  ))}
-                                </span>
-                              )}
-                            </button>
-                          </td>
-                        )
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </Card>
-          </div>
-
-          <aside
-            className="lg:sticky lg:top-6 h-fit"
-            aria-label={`Bookings for ${format(selectedDay, 'MMMM d, yyyy')}`}
+      <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Booking period">
+        {(['upcoming', 'past'] as Tab[]).map((t) => (
+          <button
+            key={t}
+            role="tab"
+            aria-selected={tab === t}
+            onClick={() => setTab(t)}
+            className={cn(
+              'rounded-lg px-4 py-2 text-sm font-medium transition-colors',
+              tab === t
+                ? 'bg-brand-primary text-white'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
+            )}
           >
-            <Card className="p-4 space-y-3">
-              <div>
-                <h3 className="font-semibold text-[var(--text-primary)]">
-                  {format(selectedDay, 'EEEE, MMM d')}
-                </h3>
-                <p className="text-xs text-[var(--text-tertiary)]">
-                  {selectedDayBookings.length} booking
-                  {selectedDayBookings.length === 1 ? '' : 's'}
-                </p>
-              </div>
+            {t === 'upcoming' ? 'Upcoming' : 'Past'}
+          </button>
+        ))}
+        {pendingCount > 0 && (
+          <span className="ml-auto text-sm text-[var(--text-tertiary)]">
+            {pendingCount} awaiting admin approval
+          </span>
+        )}
+      </div>
 
-              {selectedDayBookings.length === 0 ? (
-                <p className="text-sm text-[var(--text-secondary)]">No bookings this day.</p>
-              ) : (
-                <ul className="space-y-2">
-                  {selectedDayBookings.map((booking) => (
-                    <li key={booking.id}>
-                      <button
-                        type="button"
-                        onClick={() => setDetailBooking(booking)}
-                        className="w-full text-left rounded-lg border border-[var(--border-color)] p-3 hover:bg-[var(--bg-secondary)] transition-colors"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <p className="text-sm font-medium text-[var(--text-primary)]">
-                            {booking.facility?.name ?? 'Facility'}
-                          </p>
-                          <Badge className={STATUS_COLORS[booking.status] || ''}>
-                            {booking.status}
-                          </Badge>
-                        </div>
-                        <p className="text-xs text-[var(--text-tertiary)] mt-1">
-                          {format(new Date(booking.startTime), 'h:mm a')} –{' '}
-                          {format(new Date(booking.endTime), 'h:mm a')}
-                        </p>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          </aside>
-        </section>
-      ) : items.length === 0 ? (
+      {bookings.isLoading ? (
+        <div className="space-y-3">
+          <SkeletonCard />
+          <SkeletonCard />
+        </div>
+      ) : bookings.isError ? (
+        <EmptyState icon={XCircle} title="Could not load bookings" description={getErrorMessage(bookings.error)} />
+      ) : visible.length === 0 ? (
         <EmptyState
-          icon={Calendar}
-          title="No bookings yet"
-          description="Request a facility booking to get started."
-          action={{ label: 'New booking', onClick: () => setShowForm(true) }}
+          icon={CalendarDays}
+          title={tab === 'upcoming' ? 'No upcoming bookings' : 'No past bookings'}
+          description="Pick a facility, a day and a free time slot to send a request."
+          action={tab === 'upcoming' ? { label: 'Book a facility', onClick: () => setShowForm(true) } : undefined}
         />
       ) : (
-        <section className="space-y-3" aria-label="Bookings list">
-          {items.map((item) => (
-            <article key={item.id}>
-              <Card className="p-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h2 className="font-semibold text-[var(--text-primary)]">
-                      {item.facility?.name ?? 'Facility booking'}
-                    </h2>
-                    <p className="text-sm text-[var(--text-secondary)] mt-1">{item.purpose}</p>
-                    <p className="text-xs text-[var(--text-tertiary)] mt-2">
-                      {new Date(item.startTime).toLocaleString()} →{' '}
-                      {new Date(item.endTime).toLocaleString()}
-                    </p>
+        <ul className="space-y-3" aria-label="Your bookings">
+          {visible.map((b) => {
+            const meta = STATUS_META[b.status] ?? STATUS_META.PENDING
+            const canCancel =
+              (b.status === 'PENDING' || b.status === 'APPROVED') && new Date(b.startTime) > now
+            return (
+              <li key={b.id}>
+                <Card className="p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex min-w-0 gap-3">
+                      <div className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-lg bg-brand-primary/10 text-brand-primary">
+                        <span className="text-[10px] font-semibold uppercase">{format(new Date(b.startTime), 'MMM')}</span>
+                        <span className="text-lg font-bold leading-none">{format(new Date(b.startTime), 'd')}</span>
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[var(--text-primary)]">{b.facility?.name ?? 'Facility'}</p>
+                        <p className="flex items-center gap-1 text-sm text-[var(--text-secondary)]">
+                          <Clock className="h-3.5 w-3.5" />
+                          {format(new Date(b.startTime), 'EEE d MMM, h:mm a')} – {format(new Date(b.endTime), 'h:mm a')}
+                        </p>
+                        <p className="mt-1 text-sm text-[var(--text-tertiary)]">{b.purpose}</p>
+                        {b.status === 'REJECTED' && b.rejectionReason && (
+                          <p className="mt-1 text-sm text-red-500">Reason: {b.rejectionReason}</p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 sm:flex-col sm:items-end">
+                      <Badge variant={meta.variant}>{meta.label}</Badge>
+                      {canCancel && (
+                        <Button size="sm" variant="ghost" onClick={() => setCancelling(b)}>
+                          Cancel
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                  <Badge className={STATUS_COLORS[item.status] || ''}>{item.status}</Badge>
-                </div>
-              </Card>
-            </article>
-          ))}
-        </section>
+                </Card>
+              </li>
+            )
+          })}
+        </ul>
       )}
 
-      <Modal
-        open={!!detailBooking}
-        onClose={() => setDetailBooking(null)}
-        title="Booking details"
-        size="sm"
-      >
-        {detailBooking && (
-          <dl className="space-y-3 text-sm">
-            <div>
-              <dt className="text-[var(--text-tertiary)]">Facility</dt>
-              <dd className="font-medium text-[var(--text-primary)]">
-                {detailBooking.facility?.name ?? '—'}
-              </dd>
+      <BookingWizard open={showForm} onClose={() => setShowForm(false)} />
+
+      <Modal open={!!cancelling} onClose={() => setCancelling(null)} title="Cancel this booking?" size="sm">
+        {cancelling && (
+          <div className="space-y-4">
+            <p className="text-sm text-[var(--text-secondary)]">
+              {cancelling.facility?.name} on {format(new Date(cancelling.startTime), 'EEE d MMM, h:mm a')}. The slot
+              becomes free for others.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setCancelling(null)}>
+                Keep it
+              </Button>
+              <Button variant="danger" loading={cancel.isPending} onClick={() => cancel.mutate(cancelling.id)}>
+                Cancel booking
+              </Button>
             </div>
-            <div>
-              <dt className="text-[var(--text-tertiary)]">Purpose</dt>
-              <dd className="text-[var(--text-primary)]">{detailBooking.purpose}</dd>
-            </div>
-            <div>
-              <dt className="text-[var(--text-tertiary)]">Time</dt>
-              <dd className="text-[var(--text-primary)]">
-                {new Date(detailBooking.startTime).toLocaleString()} →{' '}
-                {new Date(detailBooking.endTime).toLocaleString()}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[var(--text-tertiary)]">Status</dt>
-              <dd>
-                <Badge className={STATUS_COLORS[detailBooking.status] || ''}>
-                  {detailBooking.status}
-                </Badge>
-              </dd>
-            </div>
-            {detailBooking.rejectionReason && (
-              <div>
-                <dt className="text-[var(--text-tertiary)]">Rejection reason</dt>
-                <dd className="text-[var(--text-primary)]">{detailBooking.rejectionReason}</dd>
-              </div>
-            )}
-          </dl>
+          </div>
         )}
       </Modal>
     </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Booking wizard: facility → day → start time → duration → purpose
+// ---------------------------------------------------------------------------
+
+const DURATIONS = [1, 1.5, 2, 3, 4]
+const SLOT_MINUTES = 30
+const MIN_LEAD_MINUTES = 30
+
+function overlaps(start: Date, end: Date, busy: Array<{ startTime: string; endTime: string }>) {
+  return busy.some((b) => new Date(b.startTime) < end && new Date(b.endTime) > start)
+}
+
+function durationLabel(h: number) {
+  return h === 1 ? '1 hour' : `${h} hours`
+}
+
+function BookingWizard({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const dispatch = useAppDispatch()
+  const queryClient = useQueryClient()
+  const [facilityId, setFacilityId] = useState('')
+  const [day, setDay] = useState<Date>(() => startOfDay(new Date()))
+  const [start, setStart] = useState<Date | null>(null)
+  const [hours, setHours] = useState<number | null>(null)
+  const [purpose, setPurpose] = useState('')
+  const [purposeError, setPurposeError] = useState('')
+
+  const facilities = useQuery({
+    queryKey: ['facilities', 'available'],
+    queryFn: () => facilitiesApi.getAll(true),
+    enabled: open,
+  })
+  const facilityList: Facility[] = facilities.data ?? []
+  const effectiveFacilityId = facilityId || facilityList[0]?.id || ''
+  const facility = facilityList.find((f) => f.id === effectiveFacilityId)
+
+  const dateKey = format(day, 'yyyy-MM-dd')
+  const slots = useQuery({
+    queryKey: ['bookings', 'day-slots', effectiveFacilityId, dateKey],
+    queryFn: () => bookingsApi.getDaySlots(effectiveFacilityId, dateKey),
+    enabled: open && !!effectiveFacilityId,
+    staleTime: 15_000,
+  })
+
+  const openHour = slots.data?.openHour ?? 8
+  const closeHour = slots.data?.closeHour ?? 21
+  const maxHours = slots.data?.maxHours ?? 4
+  const busy = useMemo(() => slots.data?.busy ?? [], [slots.data])
+  const closing = useMemo(() => {
+    const c = new Date(day)
+    c.setHours(closeHour, 0, 0, 0)
+    return c
+  }, [day, closeHour])
+
+  const days = useMemo(() => Array.from({ length: 14 }, (_, i) => addDays(startOfDay(new Date()), i)), [])
+
+  /** Every half-hour start between opening and (closing − 1h). */
+  const startSlots = useMemo(() => {
+    const out: Array<{ time: Date; state: 'free' | 'booked' | 'short' | 'past' }> = []
+    const earliest = addMinutes(new Date(), MIN_LEAD_MINUTES)
+    for (let t = new Date(day.getFullYear(), day.getMonth(), day.getDate(), openHour); addMinutes(t, 60) <= closing; t = addMinutes(t, SLOT_MINUTES)) {
+      const state =
+        t < earliest
+          ? 'past'
+          : overlaps(t, addMinutes(t, SLOT_MINUTES), busy)
+            ? 'booked'
+            : overlaps(t, addMinutes(t, 60), busy)
+              ? 'short' // free, but less than the 1-hour minimum before the next booking
+              : 'free'
+      out.push({ time: t, state })
+    }
+    return out
+  }, [day, openHour, closing, busy])
+
+  const durationOptions = DURATIONS.filter((h) => h <= maxHours).map((h) => {
+    if (!start) return { h, ok: false }
+    const end = addMinutes(start, h * 60)
+    return { h, ok: end <= closing && !overlaps(start, end, busy) }
+  })
+
+  const end = start && hours ? addMinutes(start, hours * 60) : null
+
+  // Live server-side confirmation of the exact slot before submitting.
+  const check = useQuery({
+    queryKey: ['bookings', 'availability', effectiveFacilityId, start?.toISOString(), end?.toISOString()],
+    queryFn: () =>
+      bookingsApi.checkAvailability({
+        facilityId: effectiveFacilityId,
+        startTime: start!.toISOString(),
+        endTime: end!.toISOString(),
+      }),
+    enabled: open && !!start && !!end && !!effectiveFacilityId,
+    staleTime: 0,
+  })
+
+  const reset = () => {
+    setStart(null)
+    setHours(null)
+    setPurpose('')
+    setPurposeError('')
+  }
+
+  const create = useMutation({
+    mutationFn: () =>
+      bookingsApi.create({
+        facilityId: effectiveFacilityId,
+        startTime: start!.toISOString(),
+        endTime: end!.toISOString(),
+        purpose: purpose.trim(),
+      }),
+    onSuccess: () => {
+      dispatch(addToast({ type: 'success', message: 'Request sent. You will be notified when an admin approves it.' }))
+      queryClient.invalidateQueries({ queryKey: ['bookings'] })
+      reset()
+      onClose()
+    },
+    onError: (e) => {
+      dispatch(addToast({ type: 'error', message: getErrorMessage(e) }))
+      queryClient.invalidateQueries({ queryKey: ['bookings', 'day-slots'] })
+    },
+  })
+
+  const submit = () => {
+    const p = purpose.trim()
+    if (p.length < 5) return setPurposeError('Describe the purpose in at least 5 characters')
+    if (p.length > 500) return setPurposeError('Keep the purpose under 500 characters')
+    setPurposeError('')
+    create.mutate()
+  }
+
+  const pickDay = (d: Date) => {
+    setDay(startOfDay(d))
+    setStart(null)
+    setHours(null)
+  }
+
+  const available = check.data?.available
+  const freeCount = startSlots.filter((s) => s.state === 'free').length
+
+  return (
+    <Modal
+      open={open}
+      onClose={() => {
+        reset()
+        onClose()
+      }}
+      title="Book a facility"
+      description="Choose a day, then a free start time and how long you need it."
+      size="lg"
+    >
+      <div className="space-y-6">
+        {/* 1. Facility */}
+        <section className="space-y-2">
+          <StepLabel n={1} text="Facility" />
+          {facilities.isLoading ? (
+            <p className="text-sm text-[var(--text-tertiary)]">Loading facilities…</p>
+          ) : facilityList.length === 0 ? (
+            <p className="text-sm text-[var(--text-secondary)]">No facilities are open for booking right now.</p>
+          ) : (
+            <>
+              <Select
+                aria-label="Facility"
+                value={effectiveFacilityId}
+                onChange={(e) => {
+                  setFacilityId(e.target.value)
+                  setStart(null)
+                  setHours(null)
+                }}
+                options={facilityList.map((f) => ({
+                  value: f.id,
+                  label: `${f.name}${f.building || f.location ? ` · ${f.building || f.location}` : ''}`,
+                }))}
+              />
+              {facility && (
+                <p className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-tertiary)]">
+                  <span className="inline-flex items-center gap-1">
+                    <Building2 className="h-3.5 w-3.5" /> {facility.type?.replace(/_/g, ' ').toLowerCase()}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <Users className="h-3.5 w-3.5" /> seats {facility.capacity}
+                  </span>
+                </p>
+              )}
+            </>
+          )}
+        </section>
+
+        {/* 2. Day */}
+        <section className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <StepLabel n={2} text="Day" />
+            <label className="flex items-center gap-2 text-xs text-[var(--text-tertiary)]">
+              Other date
+              <input
+                type="date"
+                className="rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1 text-sm text-[var(--text-primary)]"
+                min={format(new Date(), 'yyyy-MM-dd')}
+                max={format(addDays(new Date(), 120), 'yyyy-MM-dd')}
+                value={dateKey}
+                onChange={(e) => {
+                  if (!e.target.value) return
+                  const [y, m, d] = e.target.value.split('-').map(Number)
+                  pickDay(new Date(y, m - 1, d))
+                }}
+              />
+            </label>
+          </div>
+          <div className="flex gap-2 overflow-x-auto pb-1" role="listbox" aria-label="Choose a day">
+            {days.map((d) => {
+              const selected = isSameDay(d, day)
+              return (
+                <button
+                  key={d.toISOString()}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  onClick={() => pickDay(d)}
+                  className={cn(
+                    'flex w-14 shrink-0 flex-col items-center rounded-lg border px-2 py-2 text-center transition-colors',
+                    selected
+                      ? 'border-brand-primary bg-brand-primary text-white'
+                      : 'border-[var(--border-color)] text-[var(--text-secondary)] hover:border-brand-primary'
+                  )}
+                >
+                  <span className="text-[11px] uppercase">{isSameDay(d, new Date()) ? 'Today' : format(d, 'EEE')}</span>
+                  <span className="text-lg font-bold leading-tight">{format(d, 'd')}</span>
+                  <span className="text-[11px]">{format(d, 'MMM')}</span>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+
+        {/* 3. Start time */}
+        <section className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <StepLabel n={3} text={`Start time · ${format(day, 'EEEE d MMMM')}`} />
+            <div className="flex items-center gap-3 text-xs text-[var(--text-tertiary)]">
+              <Legend className="border-[var(--border-color)]" text="Free" />
+              <Legend className="border-red-500/40 bg-red-500/10" text="Booked" />
+              <Legend className="border-dashed border-amber-500/50" text="Under 1 h free" />
+              <Legend className="border-transparent bg-[var(--bg-tertiary)]" text="Passed" />
+            </div>
+          </div>
+          {slots.isLoading ? (
+            <p className="text-sm text-[var(--text-tertiary)]">Checking which times are free…</p>
+          ) : slots.isError ? (
+            <p className="text-sm text-red-500">{getErrorMessage(slots.error)}</p>
+          ) : freeCount === 0 ? (
+            <p className="rounded-lg bg-[var(--bg-tertiary)] p-3 text-sm text-[var(--text-secondary)]">
+              No free times left on this day. Try another day or facility.
+            </p>
+          ) : (
+            <div className="grid grid-cols-4 gap-2 sm:grid-cols-6" role="listbox" aria-label="Start times">
+              {startSlots.map(({ time, state }) => {
+                const selected = !!start && +start === +time
+                return (
+                  <button
+                    key={time.toISOString()}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    disabled={state !== 'free'}
+                    title={
+                      state === 'booked'
+                        ? 'Already booked'
+                        : state === 'short'
+                          ? 'Free, but less than 1 hour before the next booking'
+                          : state === 'past'
+                            ? 'Time has passed'
+                            : 'Free'
+                    }
+                    onClick={() => {
+                      setStart(time)
+                      setHours(null)
+                    }}
+                    className={cn(
+                      'rounded-md border px-1 py-2 text-sm font-medium transition-colors',
+                      state === 'free' &&
+                        !selected &&
+                        'border-[var(--border-color)] text-[var(--text-primary)] hover:border-brand-primary',
+                      selected && 'border-brand-primary bg-brand-primary text-white',
+                      state === 'booked' && 'cursor-not-allowed border-red-500/40 bg-red-500/10 text-red-500/70 line-through',
+                      state === 'short' && 'cursor-not-allowed border-dashed border-amber-500/50 text-amber-600/70',
+                      state === 'past' && 'cursor-not-allowed border-transparent bg-[var(--bg-tertiary)] text-[var(--text-tertiary)]'
+                    )}
+                  >
+                    {format(time, 'h:mm a')}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* 4. Duration */}
+        {start && (
+          <section className="space-y-2">
+            <StepLabel n={4} text="How long?" />
+            <div className="flex flex-wrap gap-2" role="listbox" aria-label="Duration">
+              {durationOptions.map(({ h, ok }) => (
+                <button
+                  key={h}
+                  type="button"
+                  role="option"
+                  aria-selected={hours === h}
+                  disabled={!ok}
+                  onClick={() => setHours(h)}
+                  title={ok ? undefined : 'Runs into another booking or closing time'}
+                  className={cn(
+                    'rounded-full border px-4 py-1.5 text-sm transition-colors',
+                    hours === h
+                      ? 'border-brand-primary bg-brand-primary text-white'
+                      : ok
+                        ? 'border-[var(--border-color)] text-[var(--text-primary)] hover:border-brand-primary'
+                        : 'cursor-not-allowed border-transparent bg-[var(--bg-tertiary)] text-[var(--text-tertiary)]'
+                  )}
+                >
+                  {durationLabel(h)}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* 5. Summary + purpose */}
+        {start && end && (
+          <section className="space-y-3">
+            <div
+              className={cn(
+                'flex items-start gap-3 rounded-lg border p-3 text-sm',
+                available === false
+                  ? 'border-red-500/40 bg-red-500/10'
+                  : available
+                    ? 'border-green-500/40 bg-green-500/10'
+                    : 'border-[var(--border-color)]'
+              )}
+              role="status"
+            >
+              {available === false ? (
+                <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-500" />
+              ) : (
+                <CheckCircle2 className={cn('mt-0.5 h-5 w-5 shrink-0', available ? 'text-green-500' : 'text-[var(--text-tertiary)]')} />
+              )}
+              <div>
+                <p className="font-medium text-[var(--text-primary)]">
+                  {facility?.name} · {format(start, 'EEE d MMM')}, {format(start, 'h:mm a')} – {format(end, 'h:mm a')}
+                </p>
+                <p className="text-[var(--text-secondary)]">
+                  {check.isFetching
+                    ? 'Checking availability…'
+                    : available === false
+                      ? 'Someone just booked part of this time. Pick another slot.'
+                      : available
+                        ? 'Available. Your request goes to the admin for approval.'
+                        : ''}
+                </p>
+              </div>
+            </div>
+            <Textarea
+              label="Purpose"
+              rows={3}
+              maxLength={500}
+              placeholder="e.g. FYP group meeting, 6 people"
+              value={purpose}
+              onChange={(e) => setPurpose(e.target.value)}
+              error={purposeError}
+            />
+          </section>
+        )}
+
+        <div className="flex justify-end gap-2 border-t border-[var(--border-color)] pt-4">
+          <Button
+            variant="secondary"
+            onClick={() => {
+              reset()
+              onClose()
+            }}
+          >
+            Cancel
+          </Button>
+          <Button onClick={submit} loading={create.isPending} disabled={!start || !end || available === false || check.isFetching}>
+            Send request
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+function StepLabel({ n, text }: { n: number; text: string }) {
+  return (
+    <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-primary/15 text-xs text-brand-primary">
+        {n}
+      </span>
+      {text}
+    </h3>
+  )
+}
+
+function Legend({ className, text }: { className: string; text: string }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span className={cn('h-3 w-3 rounded-sm border', className)} />
+      {text}
+    </span>
   )
 }

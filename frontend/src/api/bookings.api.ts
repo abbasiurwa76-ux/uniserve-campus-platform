@@ -9,6 +9,7 @@ import type {
   AvailabilityQuery,
   AvailabilityResult,
   CalendarEvent,
+  DaySlots,
 } from '@/types'
 
 /**
@@ -108,6 +109,16 @@ export const bookingsApi = {
       API_ENDPOINTS.BOOKINGS.CALENDAR,
       { params: { start, end } }
     )
+    return response.data
+  },
+
+  /**
+   * Busy ranges for one facility on one day (times only)
+   */
+  getDaySlots: async (facilityId: string, date: string): Promise<DaySlots> => {
+    const response = await apiClient.get<DaySlots>(`${API_ENDPOINTS.BOOKINGS.BASE}/day-slots`, {
+      params: { facilityId, date },
+    })
     return response.data
   },
 

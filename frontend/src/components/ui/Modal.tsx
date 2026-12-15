@@ -1,4 +1,4 @@
-import { ReactNode, useEffect } from 'react'
+import { ReactNode, useEffect, useRef } from 'react'
 import { X } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { cn } from '@/lib/cn'
@@ -12,6 +12,9 @@ interface ModalProps {
   size?: 'sm' | 'md' | 'lg' | 'xl'
   className?: string
 }
+
+/** Open modals, innermost last. */
+const openModals: symbol[] = []
 
 const sizeClasses = {
   sm: 'max-w-md',
@@ -29,28 +32,31 @@ export function Modal({
   size = 'md',
   className,
 }: ModalProps) {
-  // Lock body scroll when modal is open
+  // Keep the latest onClose without re-registering (re-registering would reorder the stack).
+  const onCloseRef = useRef(onClose)
   useEffect(() => {
-    if (open) {
-      document.body.style.overflow = 'hidden'
-    } else {
-      document.body.style.overflow = 'unset'
-    }
-    return () => {
-      document.body.style.overflow = 'unset'
-    }
-  }, [open])
+    onCloseRef.current = onClose
+  }, [onClose])
 
-  // Close on Escape key
+  // Lock body scroll while any modal is open; Escape closes only the topmost one.
   useEffect(() => {
+    if (!open) return
+    const id = Symbol('modal')
+    openModals.push(id)
+    document.body.style.overflow = 'hidden'
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && open) {
-        onClose()
+      if (e.key === 'Escape' && openModals[openModals.length - 1] === id) {
+        e.stopPropagation()
+        onCloseRef.current()
       }
     }
     document.addEventListener('keydown', handleEscape)
-    return () => document.removeEventListener('keydown', handleEscape)
-  }, [open, onClose])
+    return () => {
+      document.removeEventListener('keydown', handleEscape)
+      openModals.splice(openModals.indexOf(id), 1)
+      if (openModals.length === 0) document.body.style.overflow = ''
+    }
+  }, [open])
 
   return (
     <AnimatePresence>

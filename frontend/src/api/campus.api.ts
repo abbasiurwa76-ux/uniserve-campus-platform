@@ -16,6 +16,11 @@ import type {
   TransportStatus,
   User,
   VehicleType,
+  BusRoute,
+  BusRouteInput,
+  RidePost,
+  RidePostInput,
+  RidePostType,
 } from '@/types'
 import type { UserRole } from '@/utils/constants'
 
@@ -154,6 +159,15 @@ type UsersPage = PaginatedResponse<User> & {
   meta: PaginatedResponse<User>['meta'] & { roleCounts?: Record<string, number> }
 }
 
+export interface ProfileUpdate {
+  name?: string
+  phone?: string
+  program?: string
+  semester?: number | null
+  bio?: string
+  avatarUrl?: string
+}
+
 export const usersApi = {
   getAll: async (filters?: UserFilters) =>
     (await apiClient.get<UsersPage>('/api/users', { params: clean(filters) })).data,
@@ -164,7 +178,7 @@ export const usersApi = {
   getStaff: async (departmentId?: string) =>
     (await apiClient.get<User[]>('/api/users/staff', { params: clean({ departmentId }) })).data,
   getProfile: async () => (await apiClient.get<User>('/api/users/me')).data,
-  updateProfile: async (data: { name: string }) =>
+  updateProfile: async (data: ProfileUpdate) =>
     (await apiClient.patch<User>('/api/users/me', data)).data,
   changePassword: async (data: { currentPassword: string; newPassword: string }) =>
     (await apiClient.patch<{ message: string }>('/api/users/me/password', data)).data,
@@ -261,4 +275,21 @@ export const passwordApi = {
 export const notificationCountApi = {
   unread: async () =>
     (await apiClient.get<{ unreadCount: number }>('/api/notifications/unread-count')).data.unreadCount,
+}
+
+// ---------------------------------------------------------------- commute
+
+export const commuteApi = {
+  busRoutes: async (): Promise<{ data: BusRoute[]; meta: { isManager: boolean } }> =>
+    (await apiClient.get('/api/commute/bus-routes')).data,
+  createRoute: async (data: BusRouteInput): Promise<BusRoute> => (await apiClient.post('/api/commute/bus-routes', data)).data,
+  updateRoute: async (id: string, data: Partial<BusRouteInput> & { isActive?: boolean }): Promise<BusRoute> =>
+    (await apiClient.patch(`/api/commute/bus-routes/${id}`, data)).data,
+  rides: async (params: { type?: RidePostType; area?: string; mine?: boolean }): Promise<RidePost[]> =>
+    (await apiClient.get('/api/commute/rides', { params })).data,
+  createRide: async (data: RidePostInput): Promise<RidePost> => (await apiClient.post('/api/commute/rides', data)).data,
+  closeRide: async (id: string) => (await apiClient.patch(`/api/commute/rides/${id}/close`)).data,
+  pendingRides: async (): Promise<RidePost[]> => (await apiClient.get('/api/commute/rides/pending')).data,
+  reviewRide: async (id: string, decision: 'APPROVE' | 'REJECT', reason?: string) =>
+    (await apiClient.patch(`/api/commute/rides/${id}/review`, { decision, reason })).data,
 }

@@ -17,3 +17,6 @@ export * from './campus-event.entity';
 export * from './event-registration.entity';
 export * from './lost-found-item.entity';
 export * from './transport-request.entity';
+export * from './past-paper-comment.entity';
+export * from './bus-route.entity';
+export * from './ride-post.entity';

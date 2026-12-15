@@ -45,7 +45,8 @@ const localInput = (d: Date) => {
 }
 const parseLocal = (v: string) => (v ? new Date(v) : null)
 
-export function TransportPage() {
+/** Official university-vehicle requests (one tab of the Transport hub). */
+export function VehicleRequestsPanel() {
   const dispatch = useAppDispatch()
   const queryClient = useQueryClient()
   const [status, setStatus] = useState<TransportStatus | ''>('')
@@ -75,11 +76,11 @@ export function TransportPage() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">{isManager ? 'Transport requests' : 'Transport'}</h1>
+          <h2 className="text-xl font-semibold text-[var(--text-primary)]">{isManager ? 'Vehicle requests' : 'Request a university vehicle'}</h2>
           <p className="text-sm text-[var(--text-secondary)]">
             {isManager
               ? 'Approve trips, allocate a vehicle and driver, and close completed trips.'
-              : `Request a university vehicle for official trips. Please book at least ${MIN_NOTICE_HOURS} hours ahead.`}
+              : `For official trips (field visits, competitions). Book at least ${MIN_NOTICE_HOURS} hours ahead.`}
           </p>
         </div>
         <Button onClick={() => setShowCreate(true)}>

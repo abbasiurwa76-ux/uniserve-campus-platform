@@ -7,6 +7,7 @@ import type {
   EventRegistration,
   PaginatedResponse,
   PayEventData,
+  RegisterEventData,
 } from '@/types'
 
 function triggerBlobDownload(blob: Blob, filename: string) {
@@ -39,9 +40,10 @@ export const eventsApi = {
     return response.data
   },
 
-  register: async (id: string): Promise<EventRegistration> => {
+  register: async (id: string, data: RegisterEventData): Promise<EventRegistration> => {
     const response = await apiClient.post<EventRegistration>(
-      API_ENDPOINTS.EVENTS.REGISTER(id)
+      API_ENDPOINTS.EVENTS.REGISTER(id),
+      data
     )
     return response.data
   },

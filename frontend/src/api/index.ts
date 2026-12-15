@@ -19,6 +19,7 @@ export {
   dashboardApi,
   lostFoundApi,
   transportApi,
+  commuteApi,
   usersApi,
   departmentsApi,
   complaintWorkflowApi,

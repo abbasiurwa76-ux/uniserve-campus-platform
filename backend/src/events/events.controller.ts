@@ -15,7 +15,13 @@
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { EventsService } from './events.service';
-import { CreateEventDto, UpdateEventDto, QueryEventsDto, PayEventDto } from './dto';
+import {
+  CreateEventDto,
+  UpdateEventDto,
+  QueryEventsDto,
+  PayEventDto,
+  RegisterEventDto,
+} from './dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -174,8 +180,12 @@ export class EventsController {
   @ApiOperation({ summary: 'Register for an event (generates barcode)' })
   @ApiResponse({ status: 201, description: 'Registered successfully' })
   @ApiResponse({ status: 409, description: 'Already registered' })
-  async register(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') userId: string) {
-    return this.eventsService.register(id, userId);
+  async register(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RegisterEventDto,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.eventsService.register(id, userId, dto);
   }
 
   @Post(':id/pay')

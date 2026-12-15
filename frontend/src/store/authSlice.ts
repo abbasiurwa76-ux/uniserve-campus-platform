@@ -1,4 +1,5 @@
 import { getErrorMessage } from '@/api/client'
+import { queryClient } from '@/lib/queryClient'
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit'
 import { authApi } from '@/api'
 import { STORAGE_KEYS } from '@/utils/constants'
@@ -29,7 +30,11 @@ export const login = createAsyncThunk(
   async (credentials: LoginCredentials, { rejectWithValue }) => {
     try {
       const response = await authApi.login(credentials)
-      
+
+      // Drop every cached response from a previous session so one user
+      // never sees another user's dashboard, complaints or bookings.
+      queryClient.clear()
+
       // Store tokens and user
       localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, response.accessToken)
       localStorage.setItem(STORAGE_KEYS.REFRESH_TOKEN, response.refreshToken)
@@ -47,7 +52,8 @@ export const register = createAsyncThunk(
   async (data: RegisterData, { rejectWithValue }) => {
     try {
       const response = await authApi.register(data)
-      
+      queryClient.clear()
+
       // Store tokens and user
       localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, response.accessToken)
       localStorage.setItem(STORAGE_KEYS.REFRESH_TOKEN, response.refreshToken)
@@ -67,10 +73,11 @@ export const logout = createAsyncThunk('auth/logout', async () => {
     // Logout locally even if API call fails
     console.error('Logout API call failed:', error)
   } finally {
-    // Always clear local storage
+    // Always clear local storage and every cached server response
     localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN)
     localStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN)
     localStorage.removeItem(STORAGE_KEYS.USER)
+    queryClient.clear()
   }
 })
 

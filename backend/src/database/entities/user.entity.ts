@@ -46,8 +46,20 @@ export class User {
   })
   role: UserRole;
 
-  @Column({ name: 'avatar_url', nullable: true })
+  @Column({ name: 'avatar_url', type: 'text', nullable: true })
   avatarUrl: string;
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  phone: string | null;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  program: string | null;
+
+  @Column({ type: 'smallint', nullable: true })
+  semester: number | null;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  bio: string | null;
 
   @Column({ name: 'is_active', default: true })
   isActive: boolean;

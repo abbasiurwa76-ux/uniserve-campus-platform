@@ -9,9 +9,12 @@ import {
   MaxLength,
   IsNotEmpty,
   ValidateIf,
+  IsInt,
+  Min,
+  Max,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional, PartialType, PickType } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { UserRole } from '../../common/enums';
 import { PaginationDto } from '../../common/dto/pagination.dto';
 import {
@@ -22,6 +25,8 @@ import {
   REGISTRATION_ID_REGEX,
   STRONG_PASSWORD_MESSAGE,
   STRONG_PASSWORD_REGEX,
+  PHONE_REGEX,
+  SAFE_IMAGE_DATA_URL_REGEX,
 } from '../../common/validation/validators';
 
 export class CreateUserDto {
@@ -77,11 +82,56 @@ export class UpdateUserDto extends PartialType(
 }
 
 export class UpdateProfileDto {
-  @ApiProperty({ example: 'Muhammad Farooq' })
+  @ApiPropertyOptional({ example: 'Muhammad Farooq' })
+  @IsOptional()
   @Trim()
   @IsString()
   @Matches(PERSON_NAME_REGEX, { message: PERSON_NAME_MESSAGE })
-  name: string;
+  name?: string;
+
+  @ApiPropertyOptional({ example: '0300-1234567', description: 'Empty string clears it' })
+  @IsOptional()
+  @Trim()
+  @ValidateIf((_, v) => v !== '')
+  @Matches(PHONE_REGEX, { message: 'Enter a valid phone number, e.g. 0300-1234567' })
+  phone?: string;
+
+  @ApiPropertyOptional({ example: 'BS Computer Science' })
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MaxLength(100)
+  @ValidateIf((_, v) => v !== '')
+  @Matches(/^[\p{L}0-9 .&()/,-]{2,100}$/u, {
+    message: 'Programme may contain letters, numbers and basic punctuation',
+  })
+  program?: string;
+
+  @ApiPropertyOptional({ example: 5, minimum: 1, maximum: 12, nullable: true })
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @Type(() => Number)
+  @IsInt({ message: 'Semester must be a whole number' })
+  @Min(1, { message: 'Semester must be between 1 and 12' })
+  @Max(12, { message: 'Semester must be between 1 and 12' })
+  semester?: number | null;
+
+  @ApiPropertyOptional({ example: 'Interested in web development and robotics.' })
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MaxLength(500, { message: 'Bio must be at most 500 characters' })
+  bio?: string;
+
+  @ApiPropertyOptional({
+    description: 'Profile photo as data:image/...;base64 (max ~300KB) or empty to remove',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(400_000, { message: 'Photo is too large; use an image under 300 KB' })
+  @ValidateIf((_, v) => v !== '')
+  @Matches(SAFE_IMAGE_DATA_URL_REGEX, { message: 'Photo must be a PNG, JPG, GIF or WEBP image' })
+  avatarUrl?: string;
 }
 
 export class ChangePasswordDto {
