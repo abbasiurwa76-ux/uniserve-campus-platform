@@ -1,0 +1,12 @@
+{
+  "accuracy": 0.9090909090909091,
+  "test_size": 110,
+  "train_size": 440,
+  "per_class_accuracy": {
+    "Administration": 1.0,
+    "IT Department": 1.0,
+    "Maintenance": 0.9090909090909091,
+    "Security": 0.7272727272727273,
+    "Transport": 0.9090909090909091
+  }
+}

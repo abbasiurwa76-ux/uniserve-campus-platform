@@ -1,0 +1,216 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
+import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common';
+import * as bcrypt from 'bcrypt';
+import { createHash } from 'crypto';
+import { AuthService } from './auth.service';
+import { User } from '../database/entities/user.entity';
+import { RefreshToken } from '../database/entities/refresh-token.entity';
+import { UserRole } from '../common/enums';
+
+const SECRET = 'unit-test-secret-key-at-least-24-chars';
+const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
+
+describe('AuthService', () => {
+  let service: AuthService;
+  let jwt: JwtService;
+  let storedUser: (User & { password: string }) | null;
+
+  const qb = {
+    addSelect: jest.fn().mockReturnThis(),
+    leftJoinAndSelect: jest.fn().mockReturnThis(),
+    where: jest.fn().mockReturnThis(),
+    getOne: jest.fn(async () => storedUser),
+  };
+
+  const userRepository = {
+    findOne: jest.fn(),
+    create: jest.fn((u) => ({ id: 'user-1', isActive: true, ...u })),
+    save: jest.fn(async (u) => u),
+    update: jest.fn(),
+    createQueryBuilder: jest.fn(() => qb),
+  };
+
+  const refreshTokenRepository = {
+    findOne: jest.fn(),
+    create: jest.fn((t) => t),
+    save: jest.fn(async (t) => t),
+    update: jest.fn(),
+  };
+
+  const config: Record<string, string> = {
+    JWT_SECRET: SECRET,
+    JWT_EXPIRATION: '1h',
+    'app.corsOrigin': 'http://localhost:5173',
+  };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    storedUser = null;
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: getRepositoryToken(User), useValue: userRepository },
+        { provide: getRepositoryToken(RefreshToken), useValue: refreshTokenRepository },
+        { provide: JwtService, useValue: new JwtService({ secret: SECRET }) },
+        {
+          provide: ConfigService,
+          useValue: { get: (key: string, def?: string) => config[key] ?? def },
+        },
+      ],
+    }).compile();
+
+    service = module.get(AuthService);
+    jwt = module.get(JwtService);
+  });
+
+  describe('register', () => {
+    it('always creates a STUDENT, hashes the password and returns tokens', async () => {
+      userRepository.findOne.mockResolvedValue(null);
+
+      const result = await service.register({
+        name: 'Test Student',
+        email: 'student@uniserve.edu',
+        password: 'Password123',
+        registrationId: 'AU-2026-001',
+      });
+
+      const created = userRepository.create.mock.calls[0][0];
+      expect(created.role).toBe(UserRole.STUDENT);
+      expect(created.password).not.toBe('Password123');
+      expect(await bcrypt.compare('Password123', created.password)).toBe(true);
+      expect(result.accessToken).toBeDefined();
+      expect(result.refreshToken).toHaveLength(128);
+      expect(result.user).not.toHaveProperty('password');
+    });
+
+    it('stores only the SHA-256 hash of the refresh token', async () => {
+      userRepository.findOne.mockResolvedValue(null);
+      const result = await service.register({
+        name: 'Test Student',
+        email: 's2@uniserve.edu',
+        password: 'Password123',
+      });
+      const saved = refreshTokenRepository.save.mock.calls[0][0];
+      expect(saved.token).toBe(sha256(result.refreshToken));
+    });
+
+    it('rejects a duplicate email with 409', async () => {
+      userRepository.findOne.mockResolvedValue({ email: 'dup@uniserve.edu' });
+      await expect(
+        service.register({ name: 'Dup User', email: 'dup@uniserve.edu', password: 'Password123' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+    });
+  });
+
+  describe('login', () => {
+    it('returns tokens for valid credentials', async () => {
+      storedUser = {
+        id: 'u1',
+        email: 'a@uniserve.edu',
+        role: UserRole.STUDENT,
+        isActive: true,
+        password: await bcrypt.hash('Password123', 4),
+      } as never;
+
+      const result = await service.login({ email: 'A@uniserve.edu', password: 'Password123' });
+      expect(result.user).not.toHaveProperty('password');
+      expect(jwt.verify(result.accessToken).sub).toBe('u1');
+    });
+
+    it('gives the same error for unknown email and wrong password', async () => {
+      await expect(
+        service.login({ email: 'nobody@x.edu', password: 'Password123' }),
+      ).rejects.toThrow('Invalid email or password');
+
+      storedUser = {
+        id: 'u1',
+        isActive: true,
+        password: await bcrypt.hash('Right1234', 4),
+      } as never;
+      await expect(service.login({ email: 'a@x.edu', password: 'Wrong1234' })).rejects.toThrow(
+        'Invalid email or password',
+      );
+    });
+
+    it('blocks deactivated accounts', async () => {
+      storedUser = {
+        id: 'u1',
+        isActive: false,
+        password: await bcrypt.hash('Password123', 4),
+      } as never;
+      await expect(
+        service.login({ email: 'a@x.edu', password: 'Password123' }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+  });
+
+  describe('refreshTokens', () => {
+    it('rotates the token (old one revoked)', async () => {
+      const record = {
+        token: sha256('old'),
+        isRevoked: false,
+        expiresAt: new Date(Date.now() + 60_000),
+        user: { id: 'u1', role: UserRole.STUDENT, isActive: true },
+      };
+      refreshTokenRepository.findOne.mockResolvedValue(record);
+
+      const result = await service.refreshTokens('old');
+      expect(refreshTokenRepository.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { token: sha256('old'), isRevoked: false } }),
+      );
+      expect(record.isRevoked).toBe(true);
+      expect(result.refreshToken).not.toBe('old');
+    });
+
+    it('rejects expired tokens', async () => {
+      refreshTokenRepository.findOne.mockResolvedValue({
+        expiresAt: new Date(Date.now() - 1000),
+        user: { isActive: true },
+      });
+      await expect(service.refreshTokens('x')).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+  });
+
+  describe('password reset', () => {
+    it('never returns the reset token in the response', async () => {
+      storedUser = { id: 'u1', email: 'a@x.edu', isActive: true, password: 'hash-v1' } as never;
+      const response = await service.requestPasswordReset('a@x.edu');
+      expect(JSON.stringify(response)).not.toMatch(/token|eyJ/i);
+    });
+
+    it('gives the same response for unknown emails', async () => {
+      const unknown = await service.requestPasswordReset('nobody@x.edu');
+      storedUser = { id: 'u1', email: 'a@x.edu', isActive: true, password: 'hash' } as never;
+      const known = await service.requestPasswordReset('a@x.edu');
+      expect(unknown).toEqual(known);
+    });
+
+    it('accepts a valid token once, then it is invalid after the password changes', async () => {
+      storedUser = { id: 'u1', email: 'a@x.edu', isActive: true, password: 'hash-v1' } as never;
+      const token = jwt.sign(
+        { sub: 'u1', purpose: 'password-reset' },
+        { secret: `${SECRET}.hash-v1`, expiresIn: '15m' },
+      );
+
+      await expect(service.resetPassword(token, 'NewPassword1')).resolves.toHaveProperty('message');
+      expect(refreshTokenRepository.update).toHaveBeenCalled(); // sessions revoked
+
+      storedUser = { id: 'u1', email: 'a@x.edu', isActive: true, password: 'hash-v2' } as never;
+      await expect(service.resetPassword(token, 'Another123')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
+    it('rejects a normal access token used as a reset token', async () => {
+      storedUser = { id: 'u1', isActive: true, password: 'hash-v1' } as never;
+      const access = jwt.sign({ sub: 'u1' }, { secret: `${SECRET}.hash-v1` });
+      await expect(service.resetPassword(access, 'NewPassword1')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+  });
+});

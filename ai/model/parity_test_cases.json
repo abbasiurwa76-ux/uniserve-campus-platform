@@ -1,0 +1,77 @@
+[
+  {
+    "text": "bonafide certificate missing class reporting bonafide certificate missing class please take action many students affected hope quick action plz help",
+    "expected_department": "Administration",
+    "true_department": "Administration"
+  },
+  {
+    "text": "bonafide certificate missing class bonafide certificate missing class causing problems students waiting response",
+    "expected_department": "Administration",
+    "true_department": "Administration"
+  },
+  {
+    "text": "complaint late fee fine excessive there issue complaint late fee fine excessive need assistance hope quick action need",
+    "expected_department": "Administration",
+    "true_department": "Administration"
+  },
+  {
+    "text": "cannot connect campus network there issue cannot connect campus network need assistance",
+    "expected_department": "IT Department",
+    "true_department": "IT Department"
+  },
+  {
+    "text": "computer screen blank lab reporting computer screen blank lab please take action",
+    "expected_department": "IT Department",
+    "true_department": "IT Department"
+  },
+  {
+    "text": "printer order since yesterday reporting printer order since yesterday please take action many students affected",
+    "expected_department": "IT Department",
+    "true_department": "IT Department"
+  },
+  {
+    "text": "washroom very dirty washroom very dirty causing problems students",
+    "expected_department": "Maintenance",
+    "true_department": "Maintenance"
+  },
+  {
+    "text": "heater broken winter there issue heater broken winter need assistance important hope quick action",
+    "expected_department": "Maintenance",
+    "true_department": "Maintenance"
+  },
+  {
+    "text": "bench damaged need repair issue bench damaged need repair please look matter waiting response",
+    "expected_department": "Maintenance",
+    "true_department": "Maintenance"
+  },
+  {
+    "text": "hostel gate locks too early issue hostel gate locks too early please look matter",
+    "expected_department": "Security",
+    "true_department": "Security"
+  },
+  {
+    "text": "entry gate unmanned night entry gate unmanned night causing problems students needs quick resolution",
+    "expected_department": "Security",
+    "true_department": "Security"
+  },
+  {
+    "text": "cannot enter library without card reporting cannot enter library without card please take action needs quick resolution hope quick action need",
+    "expected_department": "IT Department",
+    "true_department": "Security"
+  },
+  {
+    "text": "parking space not sufficient there issue parking space not sufficient need assistance",
+    "expected_department": "Transport",
+    "true_department": "Transport"
+  },
+  {
+    "text": "parking space not sufficient facing problem parking space not sufficient kindly resolve soon waiting response need",
+    "expected_department": "Transport",
+    "true_department": "Transport"
+  },
+  {
+    "text": "need new bus stop near hostel there issue need new bus stop near hostel need assistance needs quick resolution please cooperate",
+    "expected_department": "Transport",
+    "true_department": "Transport"
+  }
+]
