@@ -22,7 +22,7 @@ import {
 } from './dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
-import { Roles } from '../common/decorators/roles.decorator';
+import { Roles, MembersOnly } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { UserRole } from '../common/enums';
 
@@ -34,6 +34,7 @@ export class BookingsController {
   constructor(private readonly bookingsService: BookingsService) {}
 
   @Post()
+  @MembersOnly()
   @ApiOperation({ summary: 'Create a new booking' })
   @ApiResponse({ status: 201, description: 'Booking created successfully' })
   @ApiResponse({ status: 409, description: 'Facility already booked at this time' })
@@ -42,6 +43,7 @@ export class BookingsController {
   }
 
   @Post('recurring')
+  @MembersOnly()
   @ApiOperation({ summary: 'Create recurring weekly bookings' })
   @ApiResponse({
     status: 201,

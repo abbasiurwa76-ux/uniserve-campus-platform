@@ -4,6 +4,7 @@ import { LostFoundService } from './lost-found.service';
 import { ClaimLostFoundDto, CreateLostFoundDto, QueryLostFoundDto, ResolveClaimDto } from './dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { AuthUser } from '../common/types/auth-user';
+import { MembersOnly } from '../common/decorators/roles.decorator';
 
 @ApiTags('Lost & Found')
 @ApiBearerAuth()
@@ -12,6 +13,7 @@ export class LostFoundController {
   constructor(private readonly lostFoundService: LostFoundService) {}
 
   @Post()
+  @MembersOnly()
   @ApiOperation({ summary: 'Report a lost or found item' })
   @ApiResponse({ status: 201, description: 'Item listed' })
   create(@Body() dto: CreateLostFoundDto, @CurrentUser() user: AuthUser) {
@@ -32,6 +34,7 @@ export class LostFoundController {
   }
 
   @Post(':id/claim')
+  @MembersOnly()
   @ApiOperation({ summary: 'Claim an item with proof of ownership' })
   claim(
     @Param('id', ParseUUIDPipe) id: string,

@@ -40,11 +40,12 @@ export class PastPapersService {
       reviewedAt = new Date();
       aiReviewNote = 'Auto-approved (admin upload)';
     } else {
-      const review = await this.aiService.reviewContent(dto.title, dto.description || '');
-      aiSpamScore = review.score;
-      aiReviewNote = review.note;
-      moderationStatus =
-        review.decision === 'SPAM' ? ModerationStatus.SPAM : ModerationStatus.AI_APPROVED;
+      // AI decides: clean submissions go live now, suspicious ones wait in Spam.
+      const ai = await this.aiService.autoModerate(dto.title, dto.description || '');
+      aiSpamScore = ai.aiSpamScore;
+      aiReviewNote = ai.aiReviewNote;
+      moderationStatus = ai.moderationStatus;
+      reviewedAt = ai.reviewedAt;
     }
 
     const paper = this.pastPaperRepository.create({

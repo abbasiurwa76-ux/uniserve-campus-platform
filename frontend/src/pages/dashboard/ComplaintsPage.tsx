@@ -142,10 +142,12 @@ export function ComplaintsPage() {
               : 'Report a campus issue. Our AI routes it to the right department automatically.'}
           </p>
         </div>
-        <Button onClick={() => setShowCreate(true)}>
-          <Plus className="w-4 h-4 mr-2" />
-          New complaint
-        </Button>
+        {!isAdmin && (
+          <Button onClick={() => setShowCreate(true)}>
+            <Plus className="w-4 h-4 mr-2" />
+            New complaint
+          </Button>
+        )}
       </header>
 
       <Card className="p-4">

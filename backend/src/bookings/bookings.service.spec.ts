@@ -7,12 +7,17 @@ import { Facility } from '../database/entities/facility.entity';
 import { User } from '../database/entities/user.entity';
 import { BookingStatus } from '../common/enums';
 import { DataSource } from 'typeorm';
+import { AiService } from '../ai/ai.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
 // Bookings must be in the future and within the advance-booking window.
 const BASE = new Date(Date.now() + 7 * 86_400_000);
 BASE.setUTCHours(0, 0, 0, 0);
 const at = (hour: number) => new Date(BASE.getTime() + hour * 3_600_000).toISOString();
+
+const mockAiService = {
+  reviewContent: jest.fn().mockResolvedValue({ decision: 'APPROVE', score: 0, note: 'No spam signals detected' }),
+};
 
 describe('BookingsService', () => {
   let service: BookingsService;
@@ -74,6 +79,10 @@ describe('BookingsService', () => {
         {
           provide: NotificationsService,
           useValue: { notifyUser: jest.fn(), notifyRoles: jest.fn() },
+        },
+        {
+          provide: AiService,
+          useValue: mockAiService,
         },
       ],
     }).compile();
@@ -170,6 +179,41 @@ describe('BookingsService', () => {
 
       expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
       expect(result).toHaveProperty('id');
+    });
+
+    it('confirms a clean booking itself and holds a spammy one for an admin', async () => {
+      const start = new Date(Date.now() + 86_400_000);
+      start.setHours(10, 0, 0, 0);
+      const dto = {
+        facilityId: 'facility-id',
+        startTime: start.toISOString(),
+        endTime: new Date(start.getTime() + 3_600_000).toISOString(),
+        purpose: 'Study group',
+      };
+      mockFacilityRepository.findOne.mockResolvedValue({ id: 'facility-id', name: 'Room A', isAvailable: true });
+      mockQueryRunner.manager.createQueryBuilder.mockReturnValue({
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([]),
+      });
+      mockBookingRepository.create.mockImplementation((b) => ({ id: 'booking-id', ...b }));
+      mockBookingRepository.findOne.mockResolvedValue({ id: 'booking-id' });
+
+      await service.create(dto, 'user-id');
+      expect(mockBookingRepository.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: BookingStatus.APPROVED }),
+      );
+
+      mockAiService.reviewContent.mockResolvedValueOnce({
+        decision: 'SPAM',
+        score: 0.8,
+        note: 'Flagged as spam (promotion)',
+      });
+      await service.create(dto, 'user-id');
+      expect(mockBookingRepository.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: BookingStatus.PENDING }),
+      );
     });
   });
 

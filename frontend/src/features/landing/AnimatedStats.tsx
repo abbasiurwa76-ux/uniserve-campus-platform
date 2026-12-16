@@ -2,10 +2,10 @@ import { motion, useInView } from 'framer-motion'
 import { useRef, useState, useEffect } from 'react'
 
 const stats = [
-  { label: 'Students Served', value: 2500, suffix: '+' },
-  { label: 'Complaints Resolved', value: 15000, suffix: '+' },
-  { label: 'AI Accuracy', value: 90, suffix: '%' },
-  { label: 'Avg Response Time', value: 24, suffix: 'hrs' },
+  { label: 'Campus services in one app', value: 12, suffix: '' },
+  { label: 'Seconds for an AI decision', value: 2, suffix: 's' },
+  { label: 'Roles, each with its own dashboard', value: 4, suffix: '' },
+  { label: 'Hours a day, no office queue', value: 24, suffix: '/7' },
 ]
 
 function AnimatedCounter({ value, suffix }: { value: number; suffix: string }) {

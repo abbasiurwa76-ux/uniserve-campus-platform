@@ -16,7 +16,13 @@ import { ComplaintStatusHistory } from '../database/entities/complaint-status-hi
 import { Attachment } from '../database/entities/attachment.entity';
 import { User } from '../database/entities/user.entity';
 import { Department } from '../database/entities/department.entity';
-import { ComplaintStatus, UserRole, Priority, isValidStatusTransition } from '../common/enums';
+import {
+  ComplaintStatus,
+  ModerationStatus,
+  UserRole,
+  Priority,
+  isValidStatusTransition,
+} from '../common/enums';
 import { AuthUser } from '../common/types/auth-user';
 import {
   CreateComplaintDto,
@@ -97,6 +103,10 @@ export class ComplaintsService {
           })
         : null;
 
+    // Spam / abuse screen before anything is routed.
+    const screen = await this.aiService.autoModerate(title, description);
+    const heldAsSpam = screen.moderationStatus === ModerationStatus.SPAM;
+
     let routedDepartmentId: string | null = departmentId ?? null;
     let finalPriority = priority ?? Priority.MEDIUM;
     let routingNote = departmentId
@@ -118,6 +128,11 @@ export class ComplaintsService {
       }
     }
 
+    if (heldAsSpam) {
+      routedDepartmentId = null;
+      routingNote = `${screen.aiReviewNote}. An admin will check it before it is routed`;
+    }
+
     const complaintId = await this.dataSource.transaction(async (manager) => {
       const complaint = manager.create(Complaint, {
         title,
@@ -129,6 +144,9 @@ export class ComplaintsService {
         predictedDepartment: classification?.department ?? null,
         aiConfidence: classification?.confidence ?? null,
         status: ComplaintStatus.SUBMITTED,
+        moderationStatus: screen.moderationStatus,
+        aiSpamScore: screen.aiSpamScore,
+        aiReviewNote: screen.aiReviewNote,
       });
       await manager.save(complaint);
 
@@ -184,6 +202,14 @@ export class ComplaintsService {
         relatedEntityType: 'Complaint',
         relatedEntityId: complaintId,
       });
+    } else if (heldAsSpam) {
+      await this.notifications.notifyRoles([UserRole.ADMIN], {
+        title: 'Complaint held as possible spam',
+        message: `"${title}": ${screen.aiReviewNote}.`,
+        type: 'WARNING',
+        relatedEntityType: 'Complaint',
+        relatedEntityId: complaintId,
+      });
     } else {
       await this.notifications.notifyRoles([UserRole.ADMIN], {
         title: 'Complaint needs manual routing',
@@ -222,6 +248,10 @@ export class ComplaintsService {
       .leftJoinAndSelect('complaint.assignedTo', 'assignedTo');
 
     this.applyVisibility(qb, user);
+    // Held-as-spam complaints live in the admin Spam queue, not the working list.
+    if (user.role !== UserRole.STUDENT && user.role !== UserRole.FACULTY) {
+      qb.andWhere('complaint.moderationStatus <> :spam', { spam: ModerationStatus.SPAM });
+    }
 
     if (status) qb.andWhere('complaint.status = :status', { status });
     if (priority) qb.andWhere('complaint.priority = :priority', { priority });

@@ -25,7 +25,7 @@ import {
 } from './dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
-import { Roles } from '../common/decorators/roles.decorator';
+import { Roles, MembersOnly } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { UserRole } from '../common/enums';
 
@@ -178,6 +178,7 @@ export class EventsController {
   }
 
   @Post(':id/register')
+  @MembersOnly()
   @ApiOperation({ summary: 'Register for an event (generates barcode)' })
   @ApiResponse({ status: 201, description: 'Registered successfully' })
   @ApiResponse({ status: 409, description: 'Already registered' })
@@ -190,6 +191,7 @@ export class EventsController {
   }
 
   @Post(':id/pay')
+  @MembersOnly()
   @ApiOperation({
     summary: 'Submit Raast payment reference for a paid event registration',
   })

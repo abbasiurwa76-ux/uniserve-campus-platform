@@ -15,21 +15,17 @@ export class TeacherReviewsService {
   ) {}
 
   async create(dto: CreateTeacherReviewDto, studentId: string) {
-    const reviewResult = await this.aiService.reviewContent(
+    // AI decides: clean reviews publish now, suspicious ones wait in Spam.
+    const ai = await this.aiService.autoModerate(
       `${dto.teacherName} ${dto.courseCode || ''}`,
       dto.comment,
     );
-
-    const moderationStatus =
-      reviewResult.decision === 'SPAM' ? ModerationStatus.SPAM : ModerationStatus.AI_APPROVED;
 
     const review = this.reviewRepository.create({
       ...dto,
       studentId,
       isAnonymous: dto.isAnonymous ?? true,
-      moderationStatus,
-      aiSpamScore: reviewResult.score,
-      aiReviewNote: reviewResult.note,
+      ...ai,
     });
     await this.reviewRepository.save(review);
     return this.findOne(review.id, studentId, UserRole.STUDENT);

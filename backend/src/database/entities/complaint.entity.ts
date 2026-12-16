@@ -9,7 +9,7 @@ import {
   JoinColumn,
   Index,
 } from 'typeorm';
-import { ComplaintStatus, Priority } from '../../common/enums';
+import { ComplaintStatus, ModerationStatus, Priority } from '../../common/enums';
 import { User } from './user.entity';
 import { Department } from './department.entity';
 import { ComplaintComment } from './complaint-comment.entity';
@@ -66,6 +66,31 @@ export class Complaint {
 
   @Column({ name: 'ai_confidence', type: 'float', nullable: true })
   aiConfidence: number | null;
+
+  /** AI spam screen: APPROVED complaints are routed, SPAM ones wait for an admin. */
+  @Column({
+    name: 'moderation_status',
+    type: 'enum',
+    enum: ModerationStatus,
+    enumName: 'moderation_status_enum',
+    default: ModerationStatus.APPROVED,
+  })
+  moderationStatus: ModerationStatus;
+
+  @Column({ name: 'ai_spam_score', type: 'float', nullable: true })
+  aiSpamScore: number | null;
+
+  @Column({ name: 'ai_review_note', type: 'text', nullable: true })
+  aiReviewNote: string | null;
+
+  @Column({ name: 'reviewed_by_id', type: 'uuid', nullable: true })
+  reviewedById: string | null;
+
+  @Column({ name: 'reviewed_at', type: 'timestamp', nullable: true })
+  reviewedAt: Date | null;
+
+  @Column({ name: 'rejection_reason', type: 'text', nullable: true })
+  rejectionReason: string | null;
 
   @ManyToOne(() => User, (user) => user.complaintsAssigned, {
     onDelete: 'SET NULL',

@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Ban, Calendar, Car, ChevronRight, CreditCard, ShieldCheck, type LucideIcon } from 'lucide-react'
-import { bookingsApi, eventsApi, moderationApi, isAdminStats } from '@/api'
+import { Ban, Bot, Calendar, Car, ChevronRight, ClipboardList, CreditCard, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { bookingsApi, dutiesApi, eventsApi, moderationApi, isAdminStats } from '@/api'
 import { BookingStatus } from '@/utils/constants'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { AdminAnalytics, useDashboardStats } from '@/pages/dashboard/OverviewPage'
@@ -25,10 +25,12 @@ function useActionCounts() {
     queryKey: ['admin-dashboard', 'counts'],
     refetchInterval: 60_000,
     queryFn: async () => {
-      const [queue, payments, bookings] = await Promise.allSettled([
+      const [queue, payments, bookings, auto, duties] = await Promise.allSettled([
         moderationApi.getQueue(),
         eventsApi.getPendingPayments(),
         bookingsApi.getAll({ page: 1, limit: 1, status: BookingStatus.PENDING }),
+        moderationApi.getAutoApproved(),
+        dutiesApi.list(),
       ])
       const items = queue.status === 'fulfilled' ? queue.value : null
       const waiting = items?.filter((i) => i.moderationStatus !== 'SPAM') ?? null
@@ -38,6 +40,11 @@ function useActionCounts() {
         spam: items ? items.filter((i) => i.moderationStatus === 'SPAM').length : null,
         payments: payments.status === 'fulfilled' ? payments.value.length : null,
         bookings: bookings.status === 'fulfilled' ? bookings.value.meta?.total ?? bookings.value.data.length : null,
+        autoApproved: auto.status === 'fulfilled' ? auto.value.length : null,
+        openDuties:
+          duties.status === 'fulfilled'
+            ? duties.value.filter((d) => d.status === 'ASSIGNED' || d.status === 'IN_PROGRESS').length
+            : null,
       }
     },
   })
@@ -98,13 +105,38 @@ export function AdminDashboard() {
           </div>
         ) : (
           <>
-            <ActionCard to="/admin/review" icon={ShieldCheck} title="Content to review" hint="Papers, reviews, events and reports" count={c?.review} />
-            <ActionCard to="/admin/bookings" icon={Calendar} title="Bookings to approve" hint="Facility requests waiting" count={c?.bookings} />
+            <ActionCard to="/admin/spam" icon={Ban} title="Held by AI" hint="Spam, abuse or ads to check" count={c?.spam} tone="red" />
+            <ActionCard to="/admin/bookings" icon={Calendar} title="Bookings held" hint="Waiting for your decision" count={c?.bookings} />
             <ActionCard to="/admin/event-payments" icon={CreditCard} title="Payments to verify" hint="Raast transactions to match" count={c?.payments} tone="blue" />
-            <ActionCard to="/admin/transport?tab=rides" icon={Car} title="Ride posts" hint="Student ride-sharing posts" count={c?.rides} tone="blue" />
-            <ActionCard to="/admin/spam" icon={Ban} title="Flagged as spam" hint="Check for false alarms" count={c?.spam} tone="red" />
+            {!!c?.review && (
+              <ActionCard to="/admin/review" icon={ShieldCheck} title="Never screened" hint="Older items the AI has not checked" count={c.review} />
+            )}
+            {!!c?.rides && (
+              <ActionCard to="/admin/transport?tab=rides" icon={Car} title="Ride posts" hint="Older posts waiting" count={c.rides} tone="blue" />
+            )}
+            <ActionCard to="/admin/duties" icon={ClipboardList} title="Open officer duties" hint="Assigned, not finished yet" count={c?.openDuties} tone="blue" />
           </>
         )}
+      </section>
+
+      <section
+        aria-label="AI moderation"
+        className="flex flex-wrap items-center gap-4 rounded-xl border border-[var(--border-color)] bg-[var(--bg-primary)] p-4"
+      >
+        <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+          <Bot className="h-5 w-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-[var(--text-primary)]">
+            {c?.autoApproved == null ? 'AI moderation is on' : `AI published ${c.autoApproved} submission${c.autoApproved === 1 ? '' : 's'} this week without you`}
+          </p>
+          <p className="text-xs text-[var(--text-tertiary)]">
+            Clean complaints, bookings, papers, reviews, events and ride posts go live automatically. Only what it holds back reaches you.
+          </p>
+        </div>
+        <Link to="/admin/review" className="text-sm font-medium text-brand-primary hover:underline">
+          See what it approved
+        </Link>
       </section>
 
       <CampusAnalytics />

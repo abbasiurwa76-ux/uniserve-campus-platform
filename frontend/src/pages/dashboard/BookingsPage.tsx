@@ -6,7 +6,7 @@ import { bookingsApi, facilitiesApi, getErrorMessage } from '@/api'
 import { useAppDispatch } from '@/store/hooks'
 import { addToast } from '@/store/uiSlice'
 import type { Booking, Facility } from '@/types'
-import type { BookingStatus } from '@/utils/constants'
+import { BookingStatus } from '@/utils/constants'
 import { Button } from '@/components/ui/Button'
 import { Textarea } from '@/components/ui/Textarea'
 import { Select } from '@/components/ui/Select'
@@ -288,8 +288,16 @@ function BookingWizard({ open, onClose }: { open: boolean; onClose: () => void }
         endTime: end!.toISOString(),
         purpose: purpose.trim(),
       }),
-    onSuccess: () => {
-      dispatch(addToast({ type: 'success', message: 'Request sent. You will be notified when an admin approves it.' }))
+    onSuccess: (booking) => {
+      dispatch(
+        addToast({
+          type: 'success',
+          message:
+            booking.status === BookingStatus.APPROVED
+              ? 'Booking confirmed. The slot was free, so it was approved instantly.'
+              : 'Request sent. Long or unusual bookings are checked by an admin; you will be notified.',
+        })
+      )
       queryClient.invalidateQueries({ queryKey: ['bookings'] })
       reset()
       onClose()

@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Complaint } from '../database/entities/complaint.entity';
 import { Department } from '../database/entities/department.entity';
-import { Priority, DepartmentCode } from '../common/enums';
+import { Priority, DepartmentCode, ModerationStatus } from '../common/enums';
 
 interface ModelData {
   model_type: string;
@@ -413,9 +413,38 @@ export class AiService implements OnModuleInit {
   }
 
   /**
-   * Heuristic (+ optional model) spam review for user-submitted content.
-   * APPROVE → content looks legitimate (still needs admin final approve).
-   * SPAM → flagged as spam.
+   * Decide on a submission without a person: clean content is published right
+   * away, anything suspicious is held as SPAM for an admin to check.
+   */
+  async autoModerate(
+    title: string,
+    body = '',
+  ): Promise<{
+    moderationStatus: ModerationStatus.APPROVED | ModerationStatus.SPAM;
+    aiSpamScore: number;
+    aiReviewNote: string;
+    reviewedAt: Date | null;
+  }> {
+    const review = await this.reviewContent(title, body);
+    if (review.decision === 'SPAM') {
+      return {
+        moderationStatus: ModerationStatus.SPAM,
+        aiSpamScore: review.score,
+        aiReviewNote: `Held by AI: ${review.note}`,
+        reviewedAt: null,
+      };
+    }
+    return {
+      moderationStatus: ModerationStatus.APPROVED,
+      aiSpamScore: review.score,
+      aiReviewNote: `Auto-approved by AI: ${review.note}`,
+      reviewedAt: new Date(),
+    };
+  }
+
+  /**
+   * Heuristic spam / abuse review for user-submitted content.
+   * APPROVE → looks legitimate. SPAM → held for an admin.
    */
   async reviewContent(
     title: string,
@@ -477,6 +506,58 @@ export class AiService implements OnModuleInit {
     if (/(.)\1{5,}/.test(text)) {
       score += 0.2;
       hits.push('repeated_chars');
+    }
+
+    // Abusive language: one hit is enough to hold it for a person.
+    const abusive = [
+      'idiot',
+      'stupid',
+      'bastard',
+      'bitch',
+      'fuck',
+      'shit',
+      'asshole',
+      'dumbass',
+      'kutta',
+      'kamina',
+      'gadha',
+      'harami',
+      'bakwas',
+      'ullu',
+    ];
+    const abuseHits = abusive.filter((w) => new RegExp(`\\b${w}`, 'i').test(lower));
+    if (abuseHits.length) {
+      score += 0.5;
+      hits.push('abusive_language');
+    }
+
+    // Promotion: ads, WhatsApp/DM lures, "earn" pitches.
+    if (
+      /\b(whats ?app|dm me|inbox me|earn \d+|per day income|join (my|our) (group|channel)|promo code|discount code|buy now|followers)\b/i.test(
+        text,
+      )
+    ) {
+      score += 0.3;
+      hits.push('promotion');
+    }
+
+    // Keyboard mash / gibberish: long "words" with almost no vowels.
+    const words: string[] = lower.match(/[a-z]{6,}/g) ?? [];
+    const mash = words.filter((w) => (w.match(/[aeiouy]/g)?.length ?? 0) / w.length < 0.15);
+    if (words.length && mash.length / words.length >= 0.5) {
+      score += 0.45;
+      hits.push('gibberish');
+    }
+
+    // The same word over and over.
+    const tokens = lower.split(/\s+/).filter((w) => w.length > 2);
+    if (tokens.length >= 6) {
+      const counts = new Map<string, number>();
+      tokens.forEach((w) => counts.set(w, (counts.get(w) ?? 0) + 1));
+      if (Math.max(...counts.values()) / tokens.length > 0.5) {
+        score += 0.3;
+        hits.push('repeated_words');
+      }
     }
 
     score = Math.min(1, Number(score.toFixed(3)));

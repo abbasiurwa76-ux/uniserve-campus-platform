@@ -19,7 +19,6 @@ import {
 import { pastPapersApi, getErrorMessage } from '@/api'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { addToast } from '@/store/uiSlice'
-import { UserRole } from '@/utils/constants'
 import { COURSES, OTHER_COURSE_VALUE } from '@/utils/courses'
 import { compressImage, readFileAsDataUrl, saveBlob } from '@/utils/files'
 import type { PastPaper } from '@/types'
@@ -165,7 +164,7 @@ export function PastPapersPage() {
       )}
 
       {viewing && <PaperViewer paper={viewing} onClose={() => setViewing(null)} />}
-      <UploadPaperModal open={uploading} onClose={() => setUploading(false)} isAdmin={user?.role === UserRole.ADMIN} />
+      <UploadPaperModal open={uploading} onClose={() => setUploading(false)}/>
     </div>
   )
 }
@@ -368,7 +367,7 @@ function Comments({ paper }: { paper: PastPaper }) {
 
 // ------------------------------------------------------------------ upload
 
-function UploadPaperModal({ open, onClose, isAdmin }: { open: boolean; onClose: () => void; isAdmin: boolean }) {
+function UploadPaperModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const dispatch = useAppDispatch()
   const queryClient = useQueryClient()
   const blank = { title: '', course: '', courseCode: '', courseName: '', semester: '', year: String(YEAR_NOW), description: '' }
@@ -394,11 +393,11 @@ function UploadPaperModal({ open, onClose, isAdmin }: { open: boolean; onClose: 
         fileUrl: file!.dataUrl,
         description: form.description.trim() || undefined,
       }),
-    onSuccess: () => {
+    onSuccess: (paper) => {
       dispatch(
         addToast({
           type: 'success',
-          message: isAdmin ? 'Paper published' : 'Uploaded. It will appear for everyone once it is approved.',
+          message: paper.moderationStatus === 'SPAM' ? 'Uploaded. Our AI held it for a quick check by an admin. You will be notified.' : 'Paper published. Thanks for sharing!',
         })
       )
       queryClient.invalidateQueries({ queryKey: ['past-papers'] })

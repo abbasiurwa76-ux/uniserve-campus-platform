@@ -32,8 +32,9 @@ const commands = [
   {
     group: 'Quick Actions',
     items: [
-      { icon: FileText, label: 'View Complaints', path: '/dashboard/complaints', keywords: ['issues'] },
-      { icon: Calendar, label: 'View Bookings', path: '/dashboard/bookings', keywords: ['reservations'] },
+      { icon: FileText, label: 'Complaints', path: '/admin/complaints', keywords: ['issues', 'triage'] },
+      { icon: Calendar, label: 'Announcements', path: '/admin/announcements', keywords: ['notice', 'post'] },
+      { icon: FileText, label: 'Officer duties', path: '/admin/duties', keywords: ['assign', 'task', 'officer'] },
     ],
   },
 ]

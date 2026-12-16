@@ -487,7 +487,7 @@ async function seed() {
         priority: Priority.MEDIUM,
         facilityId: facilities[9].id,
         requesterId: students[3].id,
-        moderationStatus: ModerationStatus.AI_APPROVED,
+        moderationStatus: ModerationStatus.APPROVED, // AI found nothing wrong, so it went live
         aiSpamScore: 0.12,
         aiReviewNote: 'No spam signals detected',
       },
@@ -623,7 +623,7 @@ async function seed() {
         departmentId: departments[0].id,
         uploadedById: students[1].id,
         description: 'Draft lab exercises; AI approved, awaiting final admin approve.',
-        moderationStatus: ModerationStatus.AI_APPROVED,
+        moderationStatus: ModerationStatus.APPROVED, // AI found nothing wrong, so it went live
         aiSpamScore: 0.1,
         aiReviewNote: 'No spam signals detected',
       },
@@ -691,7 +691,7 @@ async function seed() {
         comment: 'Good content but pace is a bit fast for beginners.',
         studentId: students[3].id,
         isAnonymous: true,
-        moderationStatus: ModerationStatus.AI_APPROVED,
+        moderationStatus: ModerationStatus.APPROVED, // AI found nothing wrong, so it went live
         aiSpamScore: 0.09,
         aiReviewNote: 'No spam signals detected',
       },
@@ -829,7 +829,7 @@ async function seed() {
         raastMerchantId: null,
         createdById: students[0].id,
         status: EventStatus.UPCOMING,
-        moderationStatus: ModerationStatus.AI_APPROVED,
+        moderationStatus: ModerationStatus.APPROVED, // AI found nothing wrong, so it went live
         aiSpamScore: 0.11,
         aiReviewNote: 'No spam signals detected',
       },
