@@ -12,6 +12,10 @@ import { Facility } from '../database/entities/facility.entity';
 import { User } from '../database/entities/user.entity';
 import { BookingStatus, UserRole } from '../common/enums';
 import { NotificationsService } from '../notifications/notifications.service';
+import { AiService } from '../ai/ai.service';
+
+/** Longer than this and a person should look at it, however clean it is. */
+const AUTO_APPROVE_MAX_HOURS = 4;
 
 export const MAX_BOOKING_HOURS = 4;
 const MAX_ADVANCE_DAYS = 120;
@@ -63,7 +67,24 @@ export class BookingsService {
     private readonly userRepository: Repository<User>,
     private readonly dataSource: DataSource,
     private readonly notifications: NotificationsService,
+    private readonly ai: AiService,
   ) {}
+
+  /** AI check for a single booking: auto-confirm or leave for an admin, with the reason. */
+  private async screenBooking(start: Date, end: Date, purpose?: string) {
+    const hours = (end.getTime() - start.getTime()) / 3_600_000;
+    if (hours > AUTO_APPROVE_MAX_HOURS) {
+      return {
+        approve: false,
+        note: `Held by AI: ${hours.toFixed(1)} hours is longer than ${AUTO_APPROVE_MAX_HOURS}, needs a person`,
+      };
+    }
+    const review = await this.ai.reviewContent('Facility booking', purpose ?? '');
+    if (review.decision === 'SPAM') {
+      return { approve: false, note: `Held by AI: ${review.note}` };
+    }
+    return { approve: true, note: 'Auto-approved by AI: slot was free and the purpose looks fine' };
+  }
 
   async create(createBookingDto: CreateBookingDto, userId: string) {
     const { facilityId, startTime, endTime, purpose } = createBookingDto;
@@ -84,6 +105,8 @@ export class BookingsService {
     if (!facility.isAvailable) {
       throw new BadRequestException('Facility is not available for booking');
     }
+
+    const screening = await this.screenBooking(start, end, purpose);
 
     // Use transaction for conflict detection
     const queryRunner = this.dataSource.createQueryRunner();
@@ -118,14 +141,26 @@ export class BookingsService {
         startTime: start,
         endTime: end,
         purpose,
-        status: BookingStatus.PENDING,
+        status: screening.approve ? BookingStatus.APPROVED : BookingStatus.PENDING,
+        aiReviewNote: screening.note,
       });
 
       await queryRunner.manager.save(booking);
       await queryRunner.commitTransaction();
 
+      if (screening.approve) {
+        await this.notifications.notifyUser(userId, {
+          title: 'Booking confirmed',
+          message: `${facility.name} on ${fmt(start)} is confirmed. The slot was free, so it was approved automatically.`,
+          type: 'SUCCESS',
+          relatedEntityType: 'Booking',
+          relatedEntityId: booking.id,
+        });
+        return this.findOne(booking.id);
+      }
+
       await this.notifications.notifyRoles([UserRole.ADMIN], {
-        title: 'New booking request',
+        title: 'Booking held for review',
         message: `${facility.name}: ${fmt(start)} - ${fmt(end)}${purpose ? ` (${purpose})` : ''}`,
         type: 'ACTION',
         relatedEntityType: 'Booking',

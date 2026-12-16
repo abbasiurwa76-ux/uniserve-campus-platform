@@ -11,7 +11,6 @@ import {
   Wrench,
   Megaphone,
   Bell,
-  Shield,
   Menu,
   X,
   LogOut,
@@ -21,6 +20,7 @@ import {
   Bus,
   PackageSearch,
   UserCircle,
+  ClipboardList,
 } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { notificationCountApi } from '@/api'
@@ -40,6 +40,12 @@ interface NavItem {
 
 const navItems: NavItem[] = [
   { icon: LayoutDashboard, label: 'Overview', path: '/dashboard' },
+  {
+    icon: ClipboardList,
+    label: 'Duties',
+    path: '/dashboard/duties',
+    roles: [UserRole.DEPARTMENT_OFFICER, UserRole.FACULTY],
+  },
   { icon: FileText, label: 'Complaints', path: '/dashboard/complaints' },
   { icon: Calendar, label: 'Bookings', path: '/dashboard/bookings' },
   { icon: BookOpen, label: 'Past Papers', path: '/dashboard/past-papers' },
@@ -51,12 +57,6 @@ const navItems: NavItem[] = [
   { icon: Megaphone, label: 'Announcements', path: '/dashboard/announcements' },
   { icon: Bell, label: 'Notifications', path: '/dashboard/notifications' },
   { icon: UserCircle, label: 'Profile', path: '/dashboard/profile' },
-  {
-    icon: Shield,
-    label: 'Admin',
-    path: '/admin',
-    roles: [UserRole.ADMIN],
-  },
 ]
 
 interface DashboardLayoutProps {

@@ -174,9 +174,11 @@ export function MaintenancePage() {
           <h1 className="text-3xl font-bold text-[var(--text-primary)]">Maintenance</h1>
           <p className="text-[var(--text-secondary)]">Report and track facility issues</p>
         </div>
-        <Button onClick={() => setShowForm((v) => !v)}>
-          {showForm ? 'Cancel' : 'New request'}
-        </Button>
+        {user?.role !== UserRole.ADMIN && (
+          <Button onClick={() => setShowForm((v) => !v)}>
+            {showForm ? 'Cancel' : 'New request'}
+          </Button>
+        )}
       </header>
 
       {showForm && (

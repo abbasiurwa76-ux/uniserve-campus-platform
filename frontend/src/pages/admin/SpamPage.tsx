@@ -4,9 +4,10 @@ export function SpamPage() {
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-3xl font-bold text-[var(--text-primary)]">Spam</h1>
+        <h1 className="text-3xl font-bold text-[var(--text-primary)]">Held by AI</h1>
         <p className="text-[var(--text-secondary)]">
-          Content the AI flagged as spam. Mark false alarms as &ldquo;Not spam&rdquo; to publish them, or reject the rest.
+          The AI publishes clean complaints, papers, reviews, events, maintenance requests and ride posts by itself. These
+          are the ones it held back (spam, abuse, gibberish or ads). Release false alarms, reject the rest.
         </p>
       </header>
       <ModerationQueue mode="spam" />

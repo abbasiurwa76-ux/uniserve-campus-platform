@@ -57,6 +57,10 @@ export class Booking {
   @Column({ type: 'text', nullable: true, name: 'rejection_reason' })
   rejectionReason: string | null;
 
+  /** Why the AI confirmed the booking itself, or why it left it for an admin. */
+  @Column({ type: 'text', nullable: true, name: 'ai_review_note' })
+  aiReviewNote: string | null;
+
   @Column({ name: 'is_recurring', default: false })
   isRecurring: boolean;
 

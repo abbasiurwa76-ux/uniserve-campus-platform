@@ -428,8 +428,16 @@ function RidePostModal({ type: initialType, onClose, onPosted }: { type: RidePos
         ...(form.costPerMonth ? { costPerMonth: Number(form.costPerMonth) } : {}),
         ...(form.notes.trim() ? { notes: form.notes.trim() } : {}),
       }),
-    onSuccess: () => {
-      dispatch(addToast({ type: 'success', message: 'Posted. It will appear on the board once the Transport office approves it.' }))
+    onSuccess: (post) => {
+      dispatch(
+        addToast({
+          type: 'success',
+          message:
+            post.moderationStatus === 'SPAM'
+              ? 'Posted. Our AI held it for the Transport office to check first.'
+              : 'Posted. Your ride is now on the board.',
+        })
+      )
       queryClient.invalidateQueries({ queryKey: ['commute', 'rides'] })
       onPosted()
     },

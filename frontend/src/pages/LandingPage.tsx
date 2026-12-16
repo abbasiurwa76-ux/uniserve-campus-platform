@@ -13,6 +13,7 @@ import { ThemeToggle } from '@/components/ThemeToggle'
 import { Hero } from '@/features/landing/Hero'
 import { AnimatedStats } from '@/features/landing/AnimatedStats'
 import { Features } from '@/features/landing/Features'
+import { BeforeAfter } from '@/features/landing/BeforeAfter'
 import { HowItWorks } from '@/features/landing/HowItWorks'
 import { AIShowcase } from '@/features/landing/AIShowcase'
 import { RoleCards } from '@/features/landing/RoleCards'
@@ -184,6 +185,9 @@ export function LandingPage() {
       {/* Animated Stats */}
       <AnimatedStats />
 
+      {/* Before / after */}
+      <BeforeAfter />
+
       {/* Features Grid */}
       <section id="features">
         <Features />
@@ -219,9 +223,9 @@ export function LandingPage() {
             transition={{ duration: 0.5 }}
             viewport={{ once: true }}
           >
-            <h2 className="text-4xl font-bold mb-4">Ready to Get Started?</h2>
+            <h2 className="text-4xl font-bold mb-4">Your next request could take seconds.</h2>
             <p className="text-xl mb-8 opacity-90">
-              Join hundreds of students and staff using UniServe every day
+              Create an account with your university email and try it today. It is free for students and staff.
             </p>
             <div className="flex flex-col sm:flex-row gap-4 justify-center">
               <Link to="/register">

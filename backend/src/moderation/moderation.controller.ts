@@ -40,6 +40,12 @@ export class ModerationController {
     return this.moderationService.getSpam();
   }
 
+  @Get('auto-approved')
+  @ApiOperation({ summary: 'What the AI approved on its own in the last 7 days (ADMIN)' })
+  async getAutoApproved() {
+    return this.moderationService.getAutoApproved();
+  }
+
   @Patch(':type/:id/approve')
   @ApiOperation({ summary: 'Approve moderated content (ADMIN)' })
   @ApiParam({ name: 'type', enum: MODERATION_TYPES })

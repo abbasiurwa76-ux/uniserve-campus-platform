@@ -227,6 +227,7 @@ export const API_ENDPOINTS = {
   MODERATION: {
     QUEUE: '/api/moderation/queue',
     SPAM: '/api/moderation/spam',
+    AUTO_APPROVED: '/api/moderation/auto-approved',
     APPROVE: (type: string, id: string) => `/api/moderation/${type}/${id}/approve`,
     REJECT: (type: string, id: string) => `/api/moderation/${type}/${id}/reject`,
   },

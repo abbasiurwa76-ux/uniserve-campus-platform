@@ -23,6 +23,7 @@ import {
   ReviewRidePostDto,
   UpdateBusRouteDto,
 } from './dto';
+import { MembersOnly } from '../common/decorators/roles.decorator';
 
 @ApiTags('Commute')
 @ApiBearerAuth()
@@ -60,6 +61,7 @@ export class CommuteController {
   }
 
   @Post('rides')
+  @MembersOnly()
   @ApiOperation({ summary: 'Offer seats or request a ride (reviewed before publishing)' })
   createRide(@Body() dto: CreateRidePostDto, @CurrentUser() user: AuthUser) {
     return this.commute.createRide(dto, user);

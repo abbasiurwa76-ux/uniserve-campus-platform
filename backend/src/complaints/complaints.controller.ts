@@ -30,7 +30,7 @@ import {
   QueryComplaintsDto,
   ReopenComplaintDto,
 } from './dto';
-import { Roles } from '../common/decorators/roles.decorator';
+import { Roles, MembersOnly } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { UserRole } from '../common/enums';
 import { AuthUser } from '../common/types/auth-user';
@@ -89,6 +89,7 @@ export class ComplaintsController {
   constructor(private readonly complaintsService: ComplaintsService) {}
 
   @Post()
+  @MembersOnly()
   @ApiOperation({ summary: 'Submit a complaint (AI routes it to a department)' })
   @ApiConsumes('multipart/form-data')
   @ApiResponse({ status: 201, description: 'Complaint created and routed' })
