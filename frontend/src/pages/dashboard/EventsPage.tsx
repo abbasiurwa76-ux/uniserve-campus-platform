@@ -698,8 +698,13 @@ export function CreateEventModal({ open, onClose }: { open: boolean; onClose: ()
         ...(form.posterUrl ? { posterUrl: form.posterUrl } : {}),
         ...(form.externalLink.trim() ? { externalLink: form.externalLink.trim() } : {}),
       }),
-    onSuccess: () => {
-      dispatch(addToast({ type: 'success', message: 'Event created' }))
+    onSuccess: (created) => {
+      dispatch(
+        addToast({
+          type: 'success',
+          message: created.moderationStatus === 'SPAM' ? 'Event created. Our AI held it for a quick check by an admin. You will be notified.' : 'Event published on the Events page.',
+        })
+      )
       queryClient.invalidateQueries({ queryKey: ['events'] })
       setForm(blank)
       onClose()

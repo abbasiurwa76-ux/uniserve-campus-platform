@@ -374,6 +374,7 @@ export type ModerationContentType =
   | 'maintenance'
   | 'event'
   | 'ride-post'
+  | 'complaint'
 
 export interface ModerationQueueItem {
   type: ModerationContentType
@@ -385,6 +386,33 @@ export interface ModerationQueueItem {
   moderationStatus: ModerationStatus
   aiSpamScore: number | null
   aiReviewNote: string | null
+}
+
+export type DutyStatus = 'ASSIGNED' | 'IN_PROGRESS' | 'DONE' | 'CANCELLED'
+
+export interface OfficerDuty {
+  id: string
+  title: string
+  details: string | null
+  priority: Priority
+  dueAt: string | null
+  status: DutyStatus
+  assignedToId: string
+  assignedTo?: { id: string; name: string; email: string; department?: { id: string; name: string } | null }
+  assignedById: string
+  assignedBy?: { id: string; name: string; role: string }
+  officerNote: string | null
+  startedAt: string | null
+  completedAt: string | null
+  createdAt: string
+}
+
+export interface DutyOfficer {
+  id: string
+  name: string
+  email: string
+  department: { id: string; name: string } | null
+  openDuties: number
 }
 
 export interface PaperComment {

@@ -197,7 +197,7 @@ export function TeacherReviewsPage() {
 
     setSubmitting(true)
     try {
-      await teacherReviewsApi.create({
+      const created = await teacherReviewsApi.create({
         teacherName: form.teacherName.trim(),
         department: form.department.trim(),
         courseCode,
@@ -208,7 +208,10 @@ export function TeacherReviewsPage() {
       dispatch(
         addToast({
           type: 'success',
-          message: 'Review submitted — pending moderation',
+          message:
+            created.moderationStatus === 'SPAM'
+              ? 'Review submitted. Our AI held it for a quick check by an admin. You will be notified.'
+              : 'Review published. Thanks for helping other students.',
         })
       )
       setShowForm(false)

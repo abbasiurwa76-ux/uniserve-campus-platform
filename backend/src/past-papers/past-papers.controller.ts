@@ -17,7 +17,7 @@ import { PastPapersService } from './past-papers.service';
 import { CreatePaperCommentDto, CreatePastPaperDto, QueryPastPapersDto } from './dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
-import { Roles } from '../common/decorators/roles.decorator';
+import { MembersOnly } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { UserRole } from '../common/enums';
 
@@ -29,7 +29,7 @@ export class PastPapersController {
   constructor(private readonly pastPapersService: PastPapersService) {}
 
   @Post()
-  @Roles(UserRole.STUDENT, UserRole.FACULTY, UserRole.DEPARTMENT_OFFICER, UserRole.ADMIN)
+  @MembersOnly()
   @ApiOperation({ summary: 'Upload a past paper (moderated for non-admin)' })
   @ApiResponse({ status: 201, description: 'Past paper created successfully' })
   async create(

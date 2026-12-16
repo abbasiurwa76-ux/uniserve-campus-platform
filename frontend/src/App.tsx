@@ -27,6 +27,7 @@ import { NotificationsPage } from './pages/dashboard/NotificationsPage'
 import { LostFoundPage } from './pages/dashboard/LostFoundPage'
 import { TransportHubPage } from './pages/dashboard/TransportHubPage'
 import { ProfilePage } from './pages/dashboard/ProfilePage'
+import { DutiesPage } from './pages/dashboard/DutiesPage'
 import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordResetPages'
 import { AdminUsersPage } from './pages/admin/AdminUsersPage'
 import { AdminDepartmentsPage } from './pages/admin/AdminDepartmentsPage'
@@ -48,7 +49,7 @@ function App() {
           <Route
             path="/dashboard"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute membersOnly>
                 <DashboardLayout>
                   <Outlet />
                 </DashboardLayout>
@@ -67,6 +68,7 @@ function App() {
             <Route path="transport" element={<TransportHubPage />} />
             <Route path="lost-found" element={<LostFoundPage />} />
             <Route path="profile" element={<ProfilePage />} />
+            <Route path="duties" element={<DutiesPage />} />
           </Route>
 
           {/* Admin */}
@@ -91,6 +93,12 @@ function App() {
             <Route path="bookings" element={<AdminBookingsPage />} />
             <Route path="facilities" element={<AdminFacilitiesPage />} />
             <Route path="transport" element={<AdminTransportPage />} />
+            <Route path="complaints" element={<ComplaintsPage />} />
+            <Route path="maintenance" element={<MaintenancePage />} />
+            <Route path="announcements" element={<AnnouncementsPage />} />
+            <Route path="notifications" element={<NotificationsPage />} />
+            <Route path="profile" element={<ProfilePage />} />
+            <Route path="duties" element={<DutiesPage />} />
           </Route>
 
           {/* Catch all */}

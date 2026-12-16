@@ -1,12 +1,15 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, IsNull, MoreThan, Repository } from 'typeorm';
 import { PastPaper } from '../database/entities/past-paper.entity';
 import { TeacherReview } from '../database/entities/teacher-review.entity';
 import { MaintenanceRequest } from '../database/entities/maintenance-request.entity';
 import { CampusEvent } from '../database/entities/campus-event.entity';
 import { RidePost } from '../database/entities/ride-post.entity';
-import { ModerationStatus } from '../common/enums';
+import { Complaint } from '../database/entities/complaint.entity';
+import { ComplaintStatusHistory } from '../database/entities/complaint-status-history.entity';
+import { Department } from '../database/entities/department.entity';
+import { ComplaintStatus, ModerationStatus } from '../common/enums';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RejectModerationDto } from './dto';
 
@@ -16,10 +19,12 @@ export const MODERATION_TYPES = [
   'maintenance',
   'event',
   'ride-post',
+  'complaint',
 ] as const;
 export type ModerationContentType = (typeof MODERATION_TYPES)[number];
 
-type ModeratedEntity = PastPaper | TeacherReview | MaintenanceRequest | CampusEvent | RidePost;
+type ModeratedEntity =
+  PastPaper | TeacherReview | MaintenanceRequest | CampusEvent | RidePost | Complaint;
 
 export interface ModerationQueueItem {
   type: ModerationContentType;
@@ -40,6 +45,7 @@ const LABELS: Record<ModerationContentType, { noun: string; live: string }> = {
   maintenance: { noun: 'maintenance request', live: 'has been accepted and sent to the team' },
   event: { noun: 'event', live: 'is now listed on the Events page' },
   'ride-post': { noun: 'ride-sharing post', live: 'is now on the ride-sharing board' },
+  complaint: { noun: 'complaint', live: 'has been accepted and sent to the right department' },
 };
 
 const to12h = (hhmm: string) => {
@@ -60,6 +66,12 @@ export class ModerationService {
     private readonly eventRepository: Repository<CampusEvent>,
     @InjectRepository(RidePost)
     private readonly rideRepository: Repository<RidePost>,
+    @InjectRepository(Complaint)
+    private readonly complaintRepository: Repository<Complaint>,
+    @InjectRepository(ComplaintStatusHistory)
+    private readonly historyRepository: Repository<ComplaintStatusHistory>,
+    @InjectRepository(Department)
+    private readonly departmentRepository: Repository<Department>,
     private readonly notifications: NotificationsService,
   ) {}
 
@@ -67,10 +79,24 @@ export class ModerationService {
     const statuses = status
       ? [status]
       : [ModerationStatus.PENDING, ModerationStatus.AI_APPROVED, ModerationStatus.SPAM];
-    const where = { moderationStatus: In(statuses) };
+    return this.collect({ moderationStatus: In(statuses) });
+  }
+
+  /** What the AI published on its own recently, so an admin can take down a mistake. */
+  async getAutoApproved(days = 7): Promise<ModerationQueueItem[]> {
+    const since = new Date(Date.now() - days * 86_400_000);
+    const items = await this.collect({
+      moderationStatus: ModerationStatus.APPROVED,
+      reviewedById: IsNull(),
+      reviewedAt: MoreThan(since),
+    });
+    return items.slice(0, 100);
+  }
+
+  private async collect(where: Record<string, unknown>): Promise<ModerationQueueItem[]> {
     const order = { createdAt: 'DESC' as const };
 
-    const [papers, reviews, maintenance, events, rides] = await Promise.all([
+    const [papers, reviews, maintenance, events, rides, complaints] = await Promise.all([
       this.pastPaperRepository.find({ where, relations: { uploadedBy: true }, order }),
       this.teacherReviewRepository.find({ where, relations: { student: true }, order }),
       this.maintenanceRepository.find({ where, relations: { requester: true }, order }),
@@ -80,6 +106,7 @@ export class ModerationService {
         relations: { user: true },
         order,
       }),
+      this.complaintRepository.find({ where, relations: { submittedBy: true }, order }),
     ]);
 
     const items: ModerationQueueItem[] = [
@@ -114,6 +141,15 @@ export class ModerationService {
           r.user,
         ),
       ),
+      ...complaints.map((c) =>
+        this.toItem(
+          'complaint',
+          c,
+          c.title,
+          [c.location ? `At ${c.location}` : '', c.description].filter(Boolean).join(' · '),
+          c.submittedBy,
+        ),
+      ),
     ];
 
     return items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
@@ -130,6 +166,7 @@ export class ModerationService {
     entity.reviewedAt = new Date();
     entity.rejectionReason = null;
     await this.saveEntity(type, entity);
+    if (type === 'complaint') await this.routeComplaint(entity as Complaint, adminId);
 
     await this.notifications.notifyUser(this.ownerOf(type, entity), {
       title: `Your ${LABELS[type].noun} was approved`,
@@ -151,6 +188,7 @@ export class ModerationService {
     entity.reviewedById = adminId;
     entity.reviewedAt = new Date();
     entity.rejectionReason = reason;
+    if (type === 'complaint') await this.closeComplaint(entity as Complaint, adminId, reason);
     await this.saveEntity(type, entity);
 
     await this.notifications.notifyUser(this.ownerOf(type, entity), {
@@ -161,6 +199,46 @@ export class ModerationService {
       relatedEntityId: id,
     });
     return this.findEntity(type, id);
+  }
+
+  /** A complaint cleared from Spam goes to the department the AI predicted. */
+  private async routeComplaint(c: Complaint, adminId: string) {
+    if (c.departmentId || !c.predictedDepartment) return;
+    const dept = await this.departmentRepository.findOne({
+      where: { name: c.predictedDepartment, isActive: true },
+    });
+    if (!dept) return; // stays unrouted; the admin picks a department on the Complaints page
+    await this.complaintRepository.update(c.id, { departmentId: dept.id });
+    await this.historyRepository.save(
+      this.historyRepository.create({
+        complaintId: c.id,
+        oldStatus: c.status,
+        newStatus: c.status,
+        changedById: adminId,
+        notes: `Cleared from spam by admin and routed to ${dept.name}`,
+      }),
+    );
+    await this.notifications.notifyDepartment(dept.id, {
+      title: 'New complaint',
+      message: `"${c.title}" was routed to your department.`,
+      type: 'ACTION',
+      relatedEntityType: 'Complaint',
+      relatedEntityId: c.id,
+    });
+  }
+
+  private async closeComplaint(c: Complaint, adminId: string, reason: string) {
+    const oldStatus = c.status;
+    c.status = ComplaintStatus.REJECTED;
+    await this.historyRepository.save(
+      this.historyRepository.create({
+        complaintId: c.id,
+        oldStatus,
+        newStatus: ComplaintStatus.REJECTED,
+        changedById: adminId,
+        notes: `Rejected from spam review: ${reason}`,
+      }),
+    );
   }
 
   private ownerOf(type: ModerationContentType, e: ModeratedEntity): string {
@@ -175,6 +253,8 @@ export class ModerationService {
         return (e as CampusEvent).createdById;
       case 'ride-post':
         return (e as RidePost).userId;
+      case 'complaint':
+        return (e as Complaint).submittedById;
     }
   }
 
@@ -187,7 +267,7 @@ export class ModerationService {
         return `${r.fromArea} → ${r.toArea} at ${to12h(r.departureTime)}`;
       }
       default:
-        return (e as PastPaper | MaintenanceRequest | CampusEvent).title;
+        return (e as PastPaper | MaintenanceRequest | CampusEvent | Complaint).title;
     }
   }
 
@@ -218,6 +298,7 @@ export class ModerationService {
       maintenance: this.maintenanceRepository,
       event: this.eventRepository,
       'ride-post': this.rideRepository,
+      complaint: this.complaintRepository,
     };
     const repo = repos[type];
     if (!repo) throw new BadRequestException(`Unknown moderation type: ${type}`);

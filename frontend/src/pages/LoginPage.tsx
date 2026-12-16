@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { loginSchema } from '@/utils/validators'
-import { APP_NAME, DEMO_MODE, DEMO_CREDENTIALS } from '@/utils/constants'
+import { APP_NAME, DEMO_MODE, DEMO_CREDENTIALS, UserRole } from '@/utils/constants'
 import { cn } from '@/lib/cn'
 import type { LoginCredentials } from '@/types'
 
@@ -18,10 +18,13 @@ export function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const dispatch = useAppDispatch()
-  const { isLoading, error, isAuthenticated } = useAppSelector((state) => state.auth)
+  const { isLoading, error, isAuthenticated, user } = useAppSelector((state) => state.auth)
+  const requested: string | undefined = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname
+  // Admins land in the admin console; everyone else in the campus dashboard.
+  const home = user?.role === UserRole.ADMIN ? '/admin' : '/dashboard'
+  const from = requested && !(user?.role === UserRole.ADMIN && requested.startsWith('/dashboard')) ? requested : home
   const [selectedDemo, setSelectedDemo] = useState<string | null>(null)
 
-  const from = (location.state as any)?.from?.pathname || '/dashboard'
 
   const {
     register,

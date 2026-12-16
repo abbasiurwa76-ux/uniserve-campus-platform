@@ -14,11 +14,16 @@ import {
   ChevronLeft,
   ChevronRight,
   Shield,
-  ShieldCheck,
   Ban,
   Users,
   Network,
   Bus,
+  Bot,
+  ClipboardList,
+  FileText,
+  Megaphone,
+  Wrench,
+  UserCircle,
 } from 'lucide-react'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { logout } from '@/store/authSlice'
@@ -35,14 +40,19 @@ interface AdminLayoutProps {
 
 const adminNavItems = [
   { icon: LayoutDashboard, label: 'Overview', path: '/admin' },
+  { icon: Ban, label: 'Held by AI', path: '/admin/spam' },
+  { icon: Bot, label: 'AI approvals', path: '/admin/review' },
+  { icon: FileText, label: 'Complaints', path: '/admin/complaints' },
+  { icon: Calendar, label: 'Bookings', path: '/admin/bookings' },
+  { icon: CreditCard, label: 'Events & tickets', path: '/admin/event-payments' },
+  { icon: Wrench, label: 'Maintenance', path: '/admin/maintenance' },
+  { icon: Bus, label: 'Transport', path: '/admin/transport' },
+  { icon: ClipboardList, label: 'Officer duties', path: '/admin/duties' },
+  { icon: Megaphone, label: 'Announcements', path: '/admin/announcements' },
   { icon: Users, label: 'Users', path: '/admin/users' },
   { icon: Network, label: 'Departments', path: '/admin/departments' },
-  { icon: ShieldCheck, label: 'Content Review', path: '/admin/review' },
-  { icon: Ban, label: 'Spam', path: '/admin/spam' },
-  { icon: CreditCard, label: 'Events & tickets', path: '/admin/event-payments' },
-  { icon: Calendar, label: 'Bookings', path: '/admin/bookings' },
   { icon: Building2, label: 'Facilities', path: '/admin/facilities' },
-  { icon: Bus, label: 'Transport', path: '/admin/transport' },
+  { icon: UserCircle, label: 'Profile', path: '/admin/profile' },
 ]
 
 export function AdminLayout({ children }: AdminLayoutProps) {

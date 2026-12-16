@@ -1,48 +1,48 @@
 import { motion } from 'framer-motion'
-import { Brain, Zap, Shield, Clock, Bell, BarChart3 } from 'lucide-react'
+import { Brain, Calendar, BookOpen, Bus, Ticket, ClipboardList } from 'lucide-react'
 import { Card } from '@/components/ui/Card'
 
 const features = [
   {
     icon: Brain,
-    title: 'AI-Powered Routing',
+    title: 'Complaints that find their owner',
     description:
-      'Intelligent complaint classification with 90%+ accuracy. AI automatically routes issues to the right department.',
+      'Describe the problem in plain words. The AI reads it, picks the right department and flags duplicates, so nothing sits in the wrong inbox.',
     color: 'from-violet-500 to-purple-600',
   },
   {
-    icon: Zap,
-    title: 'Lightning Fast',
+    icon: Calendar,
+    title: 'Book a room in three taps',
     description:
-      'Submit complaints and book facilities in seconds. Real-time updates keep you informed every step of the way.',
+      'See which labs, halls and courts are free on a calendar. Free slots are confirmed instantly; clashes are blocked before they happen.',
     color: 'from-yellow-500 to-orange-600',
   },
   {
-    icon: Shield,
-    title: 'Secure & Private',
+    icon: BookOpen,
+    title: 'Past papers, shared properly',
     description:
-      'Your data is protected with industry-standard encryption. Role-based access ensures information privacy.',
+      'Snap a paper with your phone camera, read it in the app, download it and discuss questions with classmates.',
     color: 'from-green-500 to-emerald-600',
   },
   {
-    icon: Clock,
-    title: 'SLA Tracking',
+    icon: Ticket,
+    title: 'Event tickets with Raast',
     description:
-      'Automatic SLA monitoring ensures timely responses. Never miss a deadline with smart deadline tracking.',
+      'Book seats, pay by Raast QR and get an entry slip. Organisers see live seat counts and the attendee list.',
     color: 'from-blue-500 to-cyan-600',
   },
   {
-    icon: Bell,
-    title: 'Real-time Notifications',
+    icon: Bus,
+    title: 'Buses and ride sharing',
     description:
-      'Get instant updates on your complaints and bookings. Stay informed with smart notification system.',
+      'Every university bus route with stop times, plus a ride board where students share seats for the daily commute.',
     color: 'from-pink-500 to-rose-600',
   },
   {
-    icon: BarChart3,
-    title: 'Analytics Dashboard',
+    icon: ClipboardList,
+    title: 'Duties for every officer',
     description:
-      'Comprehensive insights for administrators. Track performance metrics and identify trends.',
+      'Admins and faculty hand tasks to department officers, who see them on their dashboard and report back when done.',
     color: 'from-indigo-500 to-blue-600',
   },
 ]
@@ -58,10 +58,10 @@ export function Features() {
           className="text-center mb-16"
         >
           <h2 className="text-4xl md:text-5xl font-bold text-[var(--text-primary)] mb-4">
-            Everything You Need
+            Everything campus life needs
           </h2>
           <p className="text-xl text-[var(--text-secondary)] max-w-2xl mx-auto">
-            Powerful features designed to streamline campus services and improve communication
+            Six services students use every week, finally in one place instead of six offices
           </p>
         </motion.div>
 
