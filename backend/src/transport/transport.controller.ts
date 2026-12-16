@@ -7,7 +7,7 @@ import {
   QueryTransportDto,
   RejectTransportDto,
 } from './dto';
-import { Roles } from '../common/decorators/roles.decorator';
+import { Roles, MembersOnly } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { UserRole } from '../common/enums';
 import { AuthUser } from '../common/types/auth-user';
@@ -21,6 +21,7 @@ export class TransportController {
   constructor(private readonly transportService: TransportService) {}
 
   @Post()
+  @MembersOnly()
   @ApiOperation({ summary: 'Request a campus vehicle' })
   @ApiResponse({ status: 201, description: 'Request submitted to the Transport department' })
   @ApiResponse({ status: 400, description: 'Invalid times, notice period or capacity' })

@@ -21,12 +21,14 @@ const TYPE_LABELS: Record<ModerationContentType, string> = {
   maintenance: 'Maintenance',
   event: 'Event',
   'ride-post': 'Ride sharing',
+  complaint: 'Complaint',
 }
 
-const STATUS_META: Record<string, { text: string; variant: 'warning' | 'info' | 'danger' }> = {
+const STATUS_META: Record<string, { text: string; variant: 'warning' | 'info' | 'danger' | 'success' }> = {
   PENDING: { text: 'Not checked by AI', variant: 'warning' },
   AI_APPROVED: { text: 'AI: looks fine', variant: 'info' },
-  SPAM: { text: 'AI: likely spam', variant: 'danger' },
+  SPAM: { text: 'Held by AI', variant: 'danger' },
+  APPROVED: { text: 'Published by AI', variant: 'success' },
 }
 
 const PREVIEWABLE: ModerationContentType[] = ['past-paper', 'event']
@@ -34,10 +36,11 @@ const PREVIEWABLE: ModerationContentType[] = ['past-paper', 'event']
 const keyOf = (i: ModerationQueueItem) => `${i.type}:${i.id}`
 
 /**
- * Shared review list for the Content Review page (pending + AI-approved) and
- * the Spam page (AI-flagged). Admins can open the real content before deciding.
+ * The AI publishes clean submissions itself. Admins work from two lists:
+ *  - spam: what the AI held back; release it ("Not spam") or reject it.
+ *  - auto: what the AI published in the last 7 days; take down any mistake.
  */
-export function ModerationQueue({ mode }: { mode: 'review' | 'spam' }) {
+export function ModerationQueue({ mode }: { mode: 'auto' | 'spam' }) {
   const dispatch = useAppDispatch()
   const queryClient = useQueryClient()
   const [type, setType] = useState<ModerationContentType | 'ALL'>('ALL')
@@ -48,8 +51,9 @@ export function ModerationQueue({ mode }: { mode: 'review' | 'spam' }) {
     queryKey: ['moderation', mode],
     queryFn: async () => {
       if (mode === 'spam') return moderationApi.getSpam()
-      const all = await moderationApi.getQueue()
-      return all.filter((i) => i.moderationStatus === 'PENDING' || i.moderationStatus === 'AI_APPROVED')
+      // Anything never screened (older data) first, then the AI's own approvals.
+      const [queue, auto] = await Promise.all([moderationApi.getQueue(), moderationApi.getAutoApproved()])
+      return [...queue.filter((i) => i.moderationStatus !== 'SPAM'), ...auto]
     },
   })
   const items = useMemo(() => queue.data ?? [], [queue.data])
@@ -72,7 +76,7 @@ export function ModerationQueue({ mode }: { mode: 'review' | 'spam' }) {
   const approve = useMutation({
     mutationFn: (i: ModerationQueueItem) => moderationApi.approve(i.type, i.id),
     onSuccess: (_, i) => {
-      done(mode === 'spam' ? 'Marked as not spam and published' : `${TYPE_LABELS[i.type]} approved. The student was notified.`)
+      done(mode === 'spam' ? `Released: the ${TYPE_LABELS[i.type].toLowerCase()} is live and the student was told.` : `${TYPE_LABELS[i.type]} approved. The student was notified.`)
       setPreview(null)
     },
     onError,
@@ -81,7 +85,7 @@ export function ModerationQueue({ mode }: { mode: 'review' | 'spam' }) {
     mutationFn: ({ item, reason }: { item: ModerationQueueItem; reason: string }) =>
       moderationApi.reject(item.type, item.id, reason),
     onSuccess: () => {
-      done('Rejected. The student was told why.')
+      done(mode === 'auto' ? 'Taken down. The student was told why.' : 'Rejected. The student was told why.')
       setRejecting(null)
       setPreview(null)
     },
@@ -125,14 +129,19 @@ export function ModerationQueue({ mode }: { mode: 'review' | 'spam' }) {
       ) : shown.length === 0 ? (
         <EmptyState
           icon={ShieldCheck}
-          title={mode === 'spam' ? 'No flagged content' : 'All caught up'}
-          description={mode === 'spam' ? 'Nothing has been flagged as spam.' : 'There is nothing waiting for review.'}
+          title={mode === 'spam' ? 'Nothing held back' : 'No AI decisions this week'}
+          description={
+            mode === 'spam'
+              ? 'The AI has not held anything for you to check.'
+              : 'Submissions the AI publishes on its own will show up here for 7 days.'
+          }
         />
       ) : (
-        <ul className="space-y-3" aria-label={mode === 'spam' ? 'Flagged content' : 'Content waiting for review'}>
+        <ul className="space-y-3" aria-label={mode === 'spam' ? 'Held by AI' : 'Published by AI'}>
           {shown.map((item) => {
             const status = STATUS_META[item.moderationStatus]
             const busy = busyKey === keyOf(item)
+            const live = item.moderationStatus === 'APPROVED'
             return (
               <li key={keyOf(item)}>
                 <Card className="p-4">
@@ -161,11 +170,13 @@ export function ModerationQueue({ mode }: { mode: 'review' | 'spam' }) {
                           <Eye className="mr-1 h-4 w-4" /> Open
                         </Button>
                       )}
-                      <Button size="sm" variant="success" loading={approve.isPending && busy} disabled={busy} onClick={() => approve.mutate(item)}>
-                        <Check className="mr-1 h-4 w-4" /> {mode === 'spam' ? 'Not spam' : 'Approve'}
-                      </Button>
-                      <Button size="sm" variant="danger" disabled={busy} onClick={() => setRejecting(item)}>
-                        <X className="mr-1 h-4 w-4" /> Reject
+                      {!live && (
+                        <Button size="sm" variant="success" loading={approve.isPending && busy} disabled={busy} onClick={() => approve.mutate(item)}>
+                          <Check className="mr-1 h-4 w-4" /> {mode === 'spam' ? 'Not spam, publish' : 'Approve'}
+                        </Button>
+                      )}
+                      <Button size="sm" variant={live ? 'secondary' : 'danger'} disabled={busy} onClick={() => setRejecting(item)}>
+                        <X className="mr-1 h-4 w-4" /> {live ? 'Take down' : 'Reject'}
                       </Button>
                     </div>
                   </div>

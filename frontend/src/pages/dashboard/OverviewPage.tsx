@@ -1,3 +1,4 @@
+import { MyDutiesCard } from '@/features/duties/MyDutiesCard'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -21,7 +22,7 @@ import {
 import { dashboardApi, getErrorMessage, isAdminStats, isDepartmentStats, isPersonalStats } from '@/api'
 import { useAppSelector } from '@/store/hooks'
 import type { AdminStats, Counts, DepartmentStats, PersonalStats } from '@/types'
-import { PRIORITY_COLORS, STATUS_COLORS } from '@/utils/constants'
+import { PRIORITY_COLORS, STATUS_COLORS, UserRole } from '@/utils/constants'
 import { formatEnumValue, formatRelative } from '@/utils/format'
 import { StatCard } from '@/components/ui/StatCard'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
@@ -62,6 +63,8 @@ export function OverviewPage() {
               : 'Everything you have going on across campus services'}
         </p>
       </header>
+
+      {user?.role === UserRole.DEPARTMENT_OFFICER && <MyDutiesCard />}
 
       {stats.isLoading ? (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">

@@ -15,6 +15,8 @@ export { announcementsApi } from './announcements.api'
 export { notificationsApi } from './notifications.api'
 export { facilitiesApi } from './facilities.api'
 export { moderationApi } from './moderation.api'
+export { dutiesApi } from './duties.api'
+export type { CreateDutyInput } from './duties.api'
 export {
   dashboardApi,
   lostFoundApi,

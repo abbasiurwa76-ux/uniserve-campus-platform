@@ -129,8 +129,8 @@ export class CommuteService {
       );
     }
 
-    // AI screens the text first; a person still approves before it goes public.
-    const review = await this.ai.reviewContent(
+    // AI decides: clean posts go on the board now, suspicious ones wait for review.
+    const review = await this.ai.autoModerate(
       `${dto.type === RidePostType.OFFER ? 'Offering ride' : 'Need ride'} ${dto.fromArea} to ${dto.toArea}`,
       [dto.notes, dto.vehicle].filter(Boolean).join(' '),
     );
@@ -142,14 +142,16 @@ export class CommuteService {
         notes: dto.notes || null,
         costPerMonth: dto.costPerMonth ?? null,
         userId: user.id,
-        moderationStatus:
-          review.decision === 'SPAM' ? ModerationStatus.SPAM : ModerationStatus.AI_APPROVED,
-        aiReviewNote: review.note,
+        moderationStatus: review.moderationStatus,
+        aiReviewNote: review.aiReviewNote,
       }),
     );
 
+    if (review.moderationStatus === ModerationStatus.APPROVED) {
+      return this.present(post, user);
+    }
     await this.notifications.notifyDepartmentByCode(DepartmentCode.TRANSPORT, {
-      title: 'Ride post awaiting review',
+      title: 'Ride post held by AI',
       message: `${user.name}: ${dto.fromArea} → ${dto.toArea} at ${dto.departureTime}`,
       type: 'ACTION',
       relatedEntityType: 'ride_post',
