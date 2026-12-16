@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useNow } from '@/hooks/useNow'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { addDays, addMinutes, format, isSameDay, startOfDay } from 'date-fns'
 import { Building2, CalendarDays, CheckCircle2, Clock, Plus, Users, XCircle } from 'lucide-react'
@@ -49,7 +50,7 @@ export function BookingsPage() {
     onError: (e) => dispatch(addToast({ type: 'error', message: getErrorMessage(e) })),
   })
 
-  const now = new Date()
+  const now = new Date(useNow())
   const items = bookings.data?.data ?? []
   const visible = items
     .filter((b) => (tab === 'upcoming' ? new Date(b.endTime) >= now : new Date(b.endTime) < now))
@@ -232,12 +233,13 @@ function BookingWizard({ open, onClose }: { open: boolean; onClose: () => void }
     return c
   }, [day, closeHour])
 
-  const days = useMemo(() => Array.from({ length: 14 }, (_, i) => addDays(startOfDay(new Date()), i)), [])
+  const nowTs = useNow()
+  const days = useMemo(() => Array.from({ length: 14 }, (_, i) => addDays(startOfDay(new Date(nowTs)), i)), [nowTs])
 
   /** Every half-hour start between opening and (closing − 1h). */
   const startSlots = useMemo(() => {
     const out: Array<{ time: Date; state: 'free' | 'booked' | 'short' | 'past' }> = []
-    const earliest = addMinutes(new Date(), MIN_LEAD_MINUTES)
+    const earliest = addMinutes(new Date(nowTs), MIN_LEAD_MINUTES)
     for (let t = new Date(day.getFullYear(), day.getMonth(), day.getDate(), openHour); addMinutes(t, 60) <= closing; t = addMinutes(t, SLOT_MINUTES)) {
       const state =
         t < earliest
@@ -250,7 +252,7 @@ function BookingWizard({ open, onClose }: { open: boolean; onClose: () => void }
       out.push({ time: t, state })
     }
     return out
-  }, [day, openHour, closing, busy])
+  }, [day, openHour, closing, busy, nowTs])
 
   const durationOptions = DURATIONS.filter((h) => h <= maxHours).map((h) => {
     if (!start) return { h, ok: false }
@@ -382,8 +384,8 @@ function BookingWizard({ open, onClose }: { open: boolean; onClose: () => void }
               <input
                 type="date"
                 className="rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1 text-sm text-[var(--text-primary)]"
-                min={format(new Date(), 'yyyy-MM-dd')}
-                max={format(addDays(new Date(), 120), 'yyyy-MM-dd')}
+                min={format(nowTs, 'yyyy-MM-dd')}
+                max={format(addDays(nowTs, 120), 'yyyy-MM-dd')}
                 value={dateKey}
                 onChange={(e) => {
                   if (!e.target.value) return

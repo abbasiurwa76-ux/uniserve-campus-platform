@@ -47,11 +47,12 @@ export class Booking {
   @Column({
     type: 'enum',
     enum: BookingStatus,
+    enumName: 'booking_status_enum',
     default: BookingStatus.PENDING,
   })
   status: BookingStatus;
 
-  @Column({ name: 'approved_by_id', nullable: true })
+  @Column({ name: 'approved_by_id', type: 'uuid', nullable: true })
   approvedById: string;
 
   @Column({ type: 'text', nullable: true, name: 'rejection_reason' })
@@ -64,10 +65,10 @@ export class Booking {
   @Column({ name: 'is_recurring', default: false })
   isRecurring: boolean;
 
-  @Column({ name: 'parent_booking_id', nullable: true })
+  @Column({ name: 'parent_booking_id', type: 'uuid', nullable: true })
   parentBookingId: string;
 
-  @Column({ name: 'recurrence_pattern', nullable: true })
+  @Column({ name: 'recurrence_pattern', type: 'varchar', length: 50, nullable: true })
   recurrencePattern: string; // e.g., 'WEEKLY'
 
   @CreateDateColumn({ name: 'created_at' })

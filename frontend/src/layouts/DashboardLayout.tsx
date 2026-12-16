@@ -1,4 +1,4 @@
-import { ReactNode, useState, useEffect } from 'react'
+import { ReactNode, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
@@ -69,7 +69,6 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const dispatch = useAppDispatch()
   const { user } = useAppSelector((state) => state.auth)
   const { sidebarOpen } = useAppSelector((state) => state.ui)
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const unread = useQuery({
     queryKey: ['notifications', 'unread-count'],
     queryFn: notificationCountApi.unread,
@@ -78,9 +77,10 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   })
   const unreadCount = unread.data ?? 0
 
-  useEffect(() => {
-    setMobileMenuOpen(false)
-  }, [location.pathname])
+  // The mobile menu belongs to the page it was opened on, so navigating closes it.
+  const [menuOpenedOn, setMenuOpenedOn] = useState<string | null>(null)
+  const mobileMenuOpen = menuOpenedOn === location.pathname
+  const setMobileMenuOpen = (open: boolean) => setMenuOpenedOn(open ? location.pathname : null)
 
   const handleLogout = async () => {
     await dispatch(logout())

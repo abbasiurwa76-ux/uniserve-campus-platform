@@ -22,10 +22,20 @@ export class ComplaintStatusHistory {
   @Column({ name: 'complaint_id' })
   complaintId: string;
 
-  @Column({ name: 'old_status', type: 'enum', enum: ComplaintStatus })
+  @Column({
+    name: 'old_status',
+    type: 'enum',
+    enum: ComplaintStatus,
+    enumName: 'complaint_status_enum',
+  })
   oldStatus: ComplaintStatus;
 
-  @Column({ name: 'new_status', type: 'enum', enum: ComplaintStatus })
+  @Column({
+    name: 'new_status',
+    type: 'enum',
+    enum: ComplaintStatus,
+    enumName: 'complaint_status_enum',
+  })
   newStatus: ComplaintStatus;
 
   @ManyToOne(() => User, { onDelete: 'SET NULL', nullable: true })

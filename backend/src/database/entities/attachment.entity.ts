@@ -17,7 +17,7 @@ export class Attachment {
   @Column({ name: 'file_name', length: 255 })
   fileName: string;
 
-  @Column({ name: 'file_path' })
+  @Column({ name: 'file_path', length: 500 })
   filePath: string;
 
   @Column({ name: 'file_type', length: 100 })

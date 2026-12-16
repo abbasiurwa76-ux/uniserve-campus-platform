@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { JwtService } from '@nestjs/jwt';
+import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
@@ -219,7 +219,9 @@ export class AuthService {
     const payload = { sub: user.id, email: user.email, role: user.role };
 
     const expiresIn = this.configService.get<string>('JWT_EXPIRATION', '1h');
-    const accessToken = this.jwtService.sign(payload, { expiresIn: expiresIn as any });
+    const accessToken = this.jwtService.sign(payload, {
+      expiresIn: expiresIn as JwtSignOptions['expiresIn'],
+    });
 
     const refreshTokenString = randomBytes(64).toString('hex');
     const expiresAt = new Date();

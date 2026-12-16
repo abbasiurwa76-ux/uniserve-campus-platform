@@ -28,10 +28,16 @@ export class Announcement {
   @Column({ name: 'created_by_id' })
   createdById: string;
 
-  @Column({ name: 'target_role', type: 'enum', enum: UserRole, nullable: true })
+  @Column({
+    name: 'target_role',
+    type: 'enum',
+    enum: UserRole,
+    enumName: 'user_role_enum',
+    nullable: true,
+  })
   targetRole: UserRole;
 
-  @Column({ name: 'target_department_id', nullable: true })
+  @Column({ name: 'target_department_id', type: 'uuid', nullable: true })
   targetDepartmentId: string;
 
   @Column({ default: true, name: 'is_active' })

@@ -1,4 +1,5 @@
 import { FormEvent, useMemo, useState } from 'react'
+import { useNow } from '@/hooks/useNow'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { format, formatDistanceToNow } from 'date-fns'
@@ -228,15 +229,15 @@ function EventsPanel() {
   const [creating, setCreating] = useState(false)
   const [open, setOpen] = useState<CampusEvent | null>(null)
   const events = useQuery({ queryKey: ['admin-events', 'list'], queryFn: () => eventsApi.getAll({ page: 1, limit: 100 }) })
+  const now = useNow()
 
   const list = useMemo(() => {
-    const now = Date.now()
     return [...(events.data?.data ?? [])].sort((a, b) => {
       const ea = +new Date(a.endTime) < now || a.status === 'CANCELLED'
       const eb = +new Date(b.endTime) < now || b.status === 'CANCELLED'
       return Number(ea) - Number(eb) || +new Date(a.startTime) - +new Date(b.startTime)
     })
-  }, [events.data])
+  }, [events.data, now])
 
   return (
     <section className="space-y-4">
@@ -267,7 +268,7 @@ function EventsPanel() {
                 {list.map((e) => {
                   const taken = e.seatsTaken ?? e.registrationCount ?? 0
                   const pct = e.capacity ? Math.min(100, Math.round((taken / e.capacity) * 100)) : 0
-                  const ended = +new Date(e.endTime) < Date.now()
+                  const ended = +new Date(e.endTime) < now
                   return (
                     <tr key={e.id} className={cn(ended && 'opacity-60')}>
                       <td className="px-4 py-3">
@@ -336,7 +337,8 @@ function AttendeesModal({ event, onClose }: { event: CampusEvent; onClose: () =>
   const ticketsConfirmed = confirmed.reduce((n, r) => n + qty(r), 0)
   const revenue = confirmed.reduce((n, r) => n + amountOf(r), 0)
   const paidEvent = event.isPaid && Number(event.feeAmount) > 0
-  const ended = event.status === 'CANCELLED' || +new Date(event.endTime) < Date.now()
+  const now = useNow()
+  const ended = event.status === 'CANCELLED' || +new Date(event.endTime) < now
 
   const exportCsv = () => {
     // Quote every cell and defuse spreadsheet formulas (=, +, -, @).
