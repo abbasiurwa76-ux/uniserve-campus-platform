@@ -31,6 +31,7 @@ export class MaintenanceRequest {
   @Column({
     type: 'enum',
     enum: MaintenanceStatus,
+    enumName: 'maintenance_status_enum',
     default: MaintenanceStatus.REPORTED,
   })
   status: MaintenanceStatus;
@@ -38,6 +39,7 @@ export class MaintenanceRequest {
   @Column({
     type: 'enum',
     enum: Priority,
+    enumName: 'priority_enum',
     default: Priority.MEDIUM,
   })
   priority: Priority;

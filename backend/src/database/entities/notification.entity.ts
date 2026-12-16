@@ -34,7 +34,7 @@ export class Notification {
   @Column({ name: 'related_entity_type', length: 50, nullable: true })
   relatedEntityType: string; // e.g., 'Complaint', 'Booking'
 
-  @Column({ name: 'related_entity_id', nullable: true })
+  @Column({ name: 'related_entity_id', type: 'uuid', nullable: true })
   relatedEntityId: string;
 
   @Column({ default: false, name: 'is_read' })

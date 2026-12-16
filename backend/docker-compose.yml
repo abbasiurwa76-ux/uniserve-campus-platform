@@ -7,7 +7,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: uniserve
-      POSTGRES_PASSWORD: uniserve_dev_2026
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env}
       POSTGRES_DB: uniserve_db
     ports:
       - '5432:5432'
@@ -43,7 +43,7 @@ services:
       DATABASE_HOST: postgres
       DATABASE_PORT: 5432
       DATABASE_USERNAME: uniserve
-      DATABASE_PASSWORD: uniserve_dev_2026
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env}
       DATABASE_NAME: uniserve_db
     depends_on:
       - postgres

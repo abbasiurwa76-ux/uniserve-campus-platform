@@ -16,13 +16,13 @@ BASE.setUTCHours(0, 0, 0, 0);
 const at = (hour: number) => new Date(BASE.getTime() + hour * 3_600_000).toISOString();
 
 const mockAiService = {
-  reviewContent: jest.fn().mockResolvedValue({ decision: 'APPROVE', score: 0, note: 'No spam signals detected' }),
+  reviewContent: jest
+    .fn()
+    .mockResolvedValue({ decision: 'APPROVE', score: 0, note: 'No spam signals detected' }),
 };
 
 describe('BookingsService', () => {
   let service: BookingsService;
-  let bookingRepository: any;
-  let dataSource: any;
 
   const mockBookingRepository = {
     create: jest.fn(),
@@ -190,7 +190,11 @@ describe('BookingsService', () => {
         endTime: new Date(start.getTime() + 3_600_000).toISOString(),
         purpose: 'Study group',
       };
-      mockFacilityRepository.findOne.mockResolvedValue({ id: 'facility-id', name: 'Room A', isAvailable: true });
+      mockFacilityRepository.findOne.mockResolvedValue({
+        id: 'facility-id',
+        name: 'Room A',
+        isAvailable: true,
+      });
       mockQueryRunner.manager.createQueryBuilder.mockReturnValue({
         setLock: jest.fn().mockReturnThis(),
         where: jest.fn().mockReturnThis(),

@@ -8,7 +8,7 @@ export class AuditLog {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ name: 'user_id', nullable: true })
+  @Column({ name: 'user_id', type: 'uuid', nullable: true })
   userId: string;
 
   @Column({ name: 'user_email', length: 100, nullable: true })
@@ -20,10 +20,10 @@ export class AuditLog {
   @Column({ length: 50, nullable: true })
   entity: string; // e.g., 'User', 'Complaint'
 
-  @Column({ name: 'entity_id', nullable: true })
+  @Column({ name: 'entity_id', type: 'uuid', nullable: true })
   entityId: string;
 
-  @Column({ type: 'json', nullable: true })
+  @Column({ type: 'jsonb', nullable: true })
   metadata: Record<string, unknown>;
 
   @Column({ name: 'ip_address', length: 45, nullable: true })
