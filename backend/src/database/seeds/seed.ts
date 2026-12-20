@@ -1,4 +1,3 @@
-import { DataSource } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
 import dataSource from '../data-source';

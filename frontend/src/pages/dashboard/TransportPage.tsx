@@ -1,4 +1,5 @@
 import { FormEvent, useMemo, useState } from 'react'
+import { useNow } from '@/hooks/useNow'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ArrowRight, Bus, Car, Clock, Phone, Plus, Users } from 'lucide-react'
 import { getErrorMessage, transportApi } from '@/api'
@@ -199,7 +200,8 @@ export function VehicleRequestsPanel() {
 
 function CreateTripModal({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: () => void }) {
   const dispatch = useAppDispatch()
-  const minDeparture = useMemo(() => localInput(new Date(Date.now() + MIN_NOTICE_HOURS * 3_600_000 + 5 * 60_000)), [open])
+  const now = useNow()
+  const minDeparture = useMemo(() => localInput(new Date(now + MIN_NOTICE_HOURS * 3_600_000 + 5 * 60_000)), [now])
   const [form, setForm] = useState({
     vehicleType: 'VAN' as VehicleType,
     pickupLocation: 'Main Gate, Air University',
@@ -220,8 +222,8 @@ function CreateTripModal({ open, onClose, onCreated }: { open: boolean; onClose:
     if (form.destination.trim().length < 3) e.destination = 'Enter a destination'
     else if (form.destination.trim().toLowerCase() === form.pickupLocation.trim().toLowerCase()) e.destination = 'Destination must differ from pickup'
     if (!dep) e.departureTime = 'Choose a departure time'
-    else if (dep.getTime() < Date.now() + MIN_NOTICE_HOURS * 3_600_000) e.departureTime = `At least ${MIN_NOTICE_HOURS} hours notice is required`
-    else if (dep.getTime() > Date.now() + MAX_ADVANCE_DAYS * 86_400_000) e.departureTime = `At most ${MAX_ADVANCE_DAYS} days ahead`
+    else if (dep.getTime() < now + MIN_NOTICE_HOURS * 3_600_000) e.departureTime = `At least ${MIN_NOTICE_HOURS} hours notice is required`
+    else if (dep.getTime() > now + MAX_ADVANCE_DAYS * 86_400_000) e.departureTime = `At most ${MAX_ADVANCE_DAYS} days ahead`
     if (ret && dep) {
       if (ret <= dep) e.returnTime = 'Return must be after departure'
       else if (ret.getTime() - dep.getTime() > MAX_TRIP_HOURS * 3_600_000) e.returnTime = `A trip can be at most ${MAX_TRIP_HOURS} hours`
@@ -230,7 +232,7 @@ function CreateTripModal({ open, onClose, onCreated }: { open: boolean; onClose:
     else if (pax > VEHICLES[form.vehicleType].capacity) e.passengers = `A ${VEHICLES[form.vehicleType].label.toLowerCase()} seats at most ${VEHICLES[form.vehicleType].capacity}`
     if (form.purpose.trim().length < 10) e.purpose = 'Describe the purpose (at least 10 characters)'
     return e
-  }, [form])
+  }, [form, now])
 
   const mutation = useMutation({
     mutationFn: () =>

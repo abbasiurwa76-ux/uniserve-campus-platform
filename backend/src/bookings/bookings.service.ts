@@ -410,7 +410,7 @@ export class BookingsService {
     return full;
   }
 
-  async reject(id: string, rejectDto: RejectBookingDto, userId: string) {
+  async reject(id: string, rejectDto: RejectBookingDto, _adminId: string) {
     const booking = await this.bookingRepository.findOne({ where: { id } });
 
     if (!booking) {

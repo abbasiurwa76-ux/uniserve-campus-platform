@@ -8,6 +8,7 @@ import {
   RefreshTokenDto,
   RequestPasswordResetDto,
   ResetPasswordDto,
+  GoogleLoginDto,
 } from './dto';
 import { Public } from './decorators/public.decorator';
 import { CurrentUser } from './decorators/current-user.decorator';
@@ -41,6 +42,19 @@ export class AuthController {
   @ApiResponse({ status: 429, description: 'Too many attempts' })
   async login(@Body() loginDto: LoginDto) {
     return this.authService.login(loginDto);
+  }
+
+  /** "Continue with Google": exchanges a Google ID token for UniServe tokens. */
+  @Public()
+  @Throttle(AUTH_THROTTLE)
+  @Post('google')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Sign in or sign up with a Google ID token' })
+  @ApiResponse({ status: 200, description: 'Signed in' })
+  @ApiResponse({ status: 401, description: 'Invalid or unverified Google token' })
+  @ApiResponse({ status: 503, description: 'GOOGLE_CLIENT_ID is not set on the server' })
+  async google(@Body() dto: GoogleLoginDto) {
+    return this.authService.googleLogin(dto.credential);
   }
 
   @Public()

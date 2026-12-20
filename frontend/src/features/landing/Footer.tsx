@@ -2,8 +2,10 @@ import { Link } from 'react-router-dom'
 import { Sparkles, GitBranch, Share2, Mail } from 'lucide-react'
 import { APP_NAME } from '@/utils/constants'
 
+/** Read once when the page loads. */
+const currentYear = new Date().getFullYear()
+
 export function Footer() {
-  const currentYear = new Date().getFullYear()
 
   return (
     <footer className="bg-[var(--bg-secondary)] border-t border-[var(--border-color)] py-12">

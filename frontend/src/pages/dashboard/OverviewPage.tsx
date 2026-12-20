@@ -1,4 +1,5 @@
 import { MyDutiesCard } from '@/features/duties/MyDutiesCard'
+import { useNow } from '@/hooks/useNow'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -46,7 +47,7 @@ export function useDashboardStats() {
 export function OverviewPage() {
   const user = useAppSelector((s) => s.auth.user)
   const stats = useDashboardStats()
-  const hour = new Date().getHours()
+  const hour = new Date(useNow()).getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
 
   return (

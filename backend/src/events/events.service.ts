@@ -399,6 +399,10 @@ export class EventsService {
   }
 
   async simulateRaast(regId: string, userId: string, userRole: UserRole) {
+    // Demo helper only: in production a payment must carry a real Raast reference.
+    if (process.env.NODE_ENV === 'production') {
+      throw new NotFoundException();
+    }
     const registration = await this.registrationRepository.findOne({
       where: { id: regId },
       relations: { event: true },

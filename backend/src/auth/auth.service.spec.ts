@@ -2,13 +2,24 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { createHash } from 'crypto';
 import { AuthService } from './auth.service';
 import { User } from '../database/entities/user.entity';
 import { RefreshToken } from '../database/entities/refresh-token.entity';
 import { UserRole } from '../common/enums';
+import { MailService } from '../mail/mail.service';
+
+/** The Google client is replaced so tests never call Google. */
+interface GoogleInternals {
+  googleClient: { verifyIdToken: jest.Mock };
+}
 
 const SECRET = 'unit-test-secret-key-at-least-24-chars';
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
@@ -25,13 +36,17 @@ describe('AuthService', () => {
     getOne: jest.fn(async () => storedUser),
   };
 
+  const saveUser = jest.fn(async (u: Partial<User>) => u);
   const userRepository = {
     findOne: jest.fn(),
     create: jest.fn((u) => ({ id: 'user-1', isActive: true, ...u })),
-    save: jest.fn(async (u) => u),
+    save: saveUser,
     update: jest.fn(),
     createQueryBuilder: jest.fn(() => qb),
+    findOneOrFail: jest.fn(async () => saveUser.mock.calls[saveUser.mock.calls.length - 1]?.[0]),
   };
+
+  const mailService = { send: jest.fn(async () => undefined) };
 
   const refreshTokenRepository = {
     findOne: jest.fn(),
@@ -56,6 +71,7 @@ describe('AuthService', () => {
         { provide: getRepositoryToken(User), useValue: userRepository },
         { provide: getRepositoryToken(RefreshToken), useValue: refreshTokenRepository },
         { provide: JwtService, useValue: new JwtService({ secret: SECRET }) },
+        { provide: MailService, useValue: mailService },
         {
           provide: ConfigService,
           useValue: { get: (key: string, def?: string) => config[key] ?? def },
@@ -211,6 +227,136 @@ describe('AuthService', () => {
       await expect(service.resetPassword(access, 'NewPassword1')).rejects.toBeInstanceOf(
         BadRequestException,
       );
+    });
+  });
+
+  describe('password reset e-mail', () => {
+    it('e-mails a reset link to an existing account', async () => {
+      storedUser = {
+        id: 'user-1',
+        name: 'Ali',
+        email: 'ali@uniserve.edu',
+        isActive: true,
+        password: 'hash',
+      } as User & { password: string };
+
+      await service.requestPasswordReset('ali@uniserve.edu');
+
+      expect(mailService.send).toHaveBeenCalledTimes(1);
+      const mail = (mailService.send.mock.calls[0] as unknown[])[0] as { to: string; text: string };
+      expect(mail.to).toBe('ali@uniserve.edu');
+      expect(mail.text).toContain('http://localhost:5173/reset-password?token=');
+    });
+
+    it('sends nothing for unknown e-mails', async () => {
+      await service.requestPasswordReset('nobody@uniserve.edu');
+      expect(mailService.send).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('googleLogin', () => {
+    const verify = jest.fn();
+    const googlePayload = (extra: Record<string, unknown> = {}) => ({
+      getPayload: () => ({
+        sub: 'google-123',
+        email: 'New.Student@gmail.com',
+        email_verified: true,
+        name: 'New Student',
+        picture: 'https://example.com/a.png',
+        ...extra,
+      }),
+    });
+
+    beforeEach(() => {
+      config.GOOGLE_CLIENT_ID = 'client-id.apps.googleusercontent.com';
+      (service as unknown as GoogleInternals).googleClient = { verifyIdToken: verify };
+      verify.mockReset();
+    });
+
+    afterAll(() => {
+      delete config.GOOGLE_CLIENT_ID;
+    });
+
+    it('is refused when GOOGLE_CLIENT_ID is not set', async () => {
+      delete config.GOOGLE_CLIENT_ID;
+      await expect(service.googleLogin('a.b.c')).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+    });
+
+    it('checks the token against our client id and rejects bad tokens', async () => {
+      verify.mockRejectedValue(new Error('Wrong recipient'));
+      await expect(service.googleLogin('a.b.c')).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(verify).toHaveBeenCalledWith({
+        idToken: 'a.b.c',
+        audience: 'client-id.apps.googleusercontent.com',
+      });
+    });
+
+    it('rejects Google accounts with an unverified e-mail', async () => {
+      verify.mockResolvedValue(googlePayload({ email_verified: false }));
+      await expect(service.googleLogin('a.b.c')).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('creates a STUDENT for a new Google user and returns tokens', async () => {
+      verify.mockResolvedValue(googlePayload());
+
+      const result = await service.googleLogin('a.b.c');
+
+      const created = userRepository.create.mock.calls[0][0];
+      expect(created).toMatchObject({
+        email: 'new.student@gmail.com',
+        googleId: 'google-123',
+        role: UserRole.STUDENT,
+      });
+      expect(created.password).toMatch(/^\$2[aby]\$/);
+      expect(result.accessToken).toBeDefined();
+      expect(result.user).not.toHaveProperty('googleId');
+      expect(result.user).not.toHaveProperty('password');
+    });
+
+    it('links an existing account with the same e-mail', async () => {
+      verify.mockResolvedValue(googlePayload());
+      storedUser = {
+        id: 'user-9',
+        email: 'new.student@gmail.com',
+        isActive: true,
+        role: UserRole.STUDENT,
+        password: 'hash',
+      } as User & { password: string };
+
+      await service.googleLogin('a.b.c');
+
+      expect(userRepository.create).not.toHaveBeenCalled();
+      expect(userRepository.update).toHaveBeenCalledWith(
+        { id: 'user-9' },
+        expect.objectContaining({ googleId: 'google-123' }),
+      );
+    });
+
+    it('refuses an e-mail already linked to another Google account', async () => {
+      verify.mockResolvedValue(googlePayload());
+      storedUser = {
+        id: 'user-9',
+        email: 'new.student@gmail.com',
+        googleId: 'someone-else',
+        isActive: true,
+        password: 'hash',
+      } as User & { password: string };
+
+      await expect(service.googleLogin('a.b.c')).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('blocks deactivated accounts', async () => {
+      verify.mockResolvedValue(googlePayload());
+      storedUser = {
+        id: 'user-9',
+        email: 'new.student@gmail.com',
+        isActive: false,
+        password: 'hash',
+      } as User & { password: string };
+
+      await expect(service.googleLogin('a.b.c')).rejects.toBeInstanceOf(UnauthorizedException);
     });
   });
 });

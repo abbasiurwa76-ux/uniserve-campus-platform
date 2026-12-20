@@ -6,6 +6,13 @@ import { Department } from '../database/entities/department.entity';
 import * as fs from 'fs';
 import * as path from 'path';
 
+/** Private helpers exercised directly by these unit tests. */
+interface AiInternals {
+  preprocessText(text: string): string;
+  predictPriority(text: string): string;
+  cosineSimilarity(a: number[], b: number[]): number;
+}
+
 describe('AiService', () => {
   let service: AiService;
 
@@ -50,7 +57,7 @@ describe('AiService', () => {
 
     it('should preprocess text correctly', () => {
       const text = 'WiFi NOT Working! 123 Please help...';
-      const processed = (service as any).preprocessText(text);
+      const processed = (service as unknown as AiInternals).preprocessText(text);
 
       // Should be lowercase, no punctuation, no numbers, no stopwords
       expect(processed).not.toContain('NOT');
@@ -66,10 +73,10 @@ describe('AiService', () => {
       const mediumText = 'Need help with something';
       const lowText = 'Minor issue, could wait';
 
-      expect((service as any).predictPriority(urgentText)).toBe('URGENT');
-      expect((service as any).predictPriority(highText)).toBe('HIGH');
-      expect((service as any).predictPriority(mediumText)).toBe('MEDIUM');
-      expect((service as any).predictPriority(lowText)).toBe('LOW');
+      expect((service as unknown as AiInternals).predictPriority(urgentText)).toBe('URGENT');
+      expect((service as unknown as AiInternals).predictPriority(highText)).toBe('HIGH');
+      expect((service as unknown as AiInternals).predictPriority(mediumText)).toBe('MEDIUM');
+      expect((service as unknown as AiInternals).predictPriority(lowText)).toBe('LOW');
     });
   });
 
@@ -126,7 +133,7 @@ describe('AiService', () => {
       const v1 = [1, 2, 3, 4, 5];
       const v2 = [1, 2, 3, 4, 5];
 
-      const similarity = (service as any).cosineSimilarity(v1, v2);
+      const similarity = (service as unknown as AiInternals).cosineSimilarity(v1, v2);
 
       expect(similarity).toBeCloseTo(1.0, 2);
     });
@@ -135,7 +142,7 @@ describe('AiService', () => {
       const v1 = [1, 0, 0];
       const v2 = [0, 1, 0];
 
-      const similarity = (service as any).cosineSimilarity(v1, v2);
+      const similarity = (service as unknown as AiInternals).cosineSimilarity(v1, v2);
 
       expect(similarity).toBeCloseTo(0.0, 2);
     });
@@ -144,9 +151,47 @@ describe('AiService', () => {
       const v1 = [0, 0, 0];
       const v2 = [1, 2, 3];
 
-      const similarity = (service as any).cosineSimilarity(v1, v2);
+      const similarity = (service as unknown as AiInternals).cosineSimilarity(v1, v2);
 
       expect(similarity).toBe(0);
+    });
+  });
+
+  describe('autoModerate', () => {
+    it('publishes a normal complaint straight away', async () => {
+      const r = await service.autoModerate(
+        'Projector not working in Room 204',
+        'The projector in Block B room 204 shows no signal since Monday morning.',
+      );
+      expect(r.moderationStatus).toBe('APPROVED');
+      expect(r.aiReviewNote).toMatch(/^Auto-approved by AI/);
+      expect(r.reviewedAt).toBeInstanceOf(Date);
+    });
+
+    it('holds spam with links and money lures', async () => {
+      const r = await service.autoModerate(
+        'FREE MONEY click here',
+        'Win crypto now http://a.example http://b.example',
+      );
+      expect(r.moderationStatus).toBe('SPAM');
+      expect(r.aiSpamScore).toBeGreaterThanOrEqual(0.45);
+      expect(r.aiReviewNote).toMatch(/^Held by AI/);
+      expect(r.reviewedAt).toBeNull();
+    });
+
+    it('holds abusive language, including Roman Urdu', async () => {
+      const r = await service.autoModerate(
+        'Teacher review',
+        'This course is bakwas and he is an idiot',
+      );
+      expect(r.moderationStatus).toBe('SPAM');
+      expect(r.aiReviewNote).toContain('abusive_language');
+    });
+
+    it('holds keyboard-mash gibberish', async () => {
+      const r = await service.autoModerate('asdfghjkl qwrtzxcv', 'zxcvbnm qwrtyp');
+      expect(r.moderationStatus).toBe('SPAM');
+      expect(r.aiReviewNote).toContain('gibberish');
     });
   });
 });

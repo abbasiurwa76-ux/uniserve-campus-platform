@@ -153,8 +153,7 @@ export class TeacherReviewsService {
 
   private sanitizeReview(review: TeacherReview) {
     if (review.isAnonymous) {
-      const { studentId, ...rest } = review;
-      return { ...rest, studentId: undefined };
+      return { ...review, studentId: undefined };
     }
     return review;
   }

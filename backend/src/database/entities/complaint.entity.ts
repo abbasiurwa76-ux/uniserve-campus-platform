@@ -36,6 +36,7 @@ export class Complaint {
   @Column({
     type: 'enum',
     enum: ComplaintStatus,
+    enumName: 'complaint_status_enum',
     default: ComplaintStatus.SUBMITTED,
   })
   status: ComplaintStatus;
@@ -43,6 +44,7 @@ export class Complaint {
   @Column({
     type: 'enum',
     enum: Priority,
+    enumName: 'priority_enum',
     default: Priority.MEDIUM,
   })
   priority: Priority;

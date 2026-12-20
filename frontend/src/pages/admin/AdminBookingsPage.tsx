@@ -1,4 +1,5 @@
 import { FormEvent, useMemo, useState } from 'react'
+import { useNow } from '@/hooks/useNow'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { format, formatDistanceToNow, isSameDay } from 'date-fns'
@@ -56,16 +57,16 @@ export function AdminBookingsPage() {
     enabled: tab === 'history',
   })
 
-  const now = Date.now()
+  const now = useNow()
   const pendingList = pending.data?.data ?? []
   const approvedList = approved.data?.data ?? []
   const upcoming = approvedList.filter((b) => +new Date(b.endTime) >= now)
   const history = useMemo(() => {
-    const cutoff = Date.now()
+    const cutoff = now
     return [...(approved.data?.data ?? []).filter((b) => +new Date(b.endTime) < cutoff), ...(rejected.data?.data ?? [])].sort(
       (a, b) => +new Date(b.startTime) - +new Date(a.startTime)
     )
-  }, [approved.data, rejected.data])
+  }, [approved.data, rejected.data, now])
 
   const refresh = (msg: string) => {
     dispatch(addToast({ type: 'success', message: msg }))

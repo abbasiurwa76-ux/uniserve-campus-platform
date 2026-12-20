@@ -61,12 +61,11 @@ export function AdminLayout({ children }: AdminLayoutProps) {
   const dispatch = useAppDispatch()
   const { user } = useAppSelector((state) => state.auth)
   const { sidebarOpen } = useAppSelector((state) => state.ui)
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
-  // Close mobile menu on route change
-  useEffect(() => {
-    setMobileMenuOpen(false)
-  }, [location.pathname])
+  // The mobile menu belongs to the page it was opened on, so navigating closes it.
+  const [menuOpenedOn, setMenuOpenedOn] = useState<string | null>(null)
+  const mobileMenuOpen = menuOpenedOn === location.pathname
+  const setMobileMenuOpen = (open: boolean) => setMenuOpenedOn(open ? location.pathname : null)
 
   // Command palette shortcut (Ctrl/Cmd + K)
   useEffect(() => {
