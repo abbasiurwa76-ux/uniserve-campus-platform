@@ -39,6 +39,10 @@ export class User {
   @Column({ length: 255, select: false })
   password: string;
 
+  /** Google account id (`sub`) for "Continue with Google"; never sent to clients. */
+  @Column({ name: 'google_id', type: 'varchar', length: 64, nullable: true, select: false })
+  googleId: string | null;
+
   @Column({
     type: 'enum',
     enum: UserRole,

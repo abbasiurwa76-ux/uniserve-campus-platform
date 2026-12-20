@@ -31,6 +31,7 @@ import { ModerationModule } from './moderation/moderation.module';
 import { LostFoundModule } from './lost-found/lost-found.module';
 import { DutiesModule } from './duties/duties.module';
 import { HealthModule } from './health/health.module';
+import { MailModule } from './mail/mail.module';
 import { TransportModule } from './transport/transport.module';
 import { CommuteModule } from './commute/commute.module';
 
@@ -88,6 +89,7 @@ import { CommuteModule } from './commute/commute.module';
     ModerationModule,
     DutiesModule,
     HealthModule,
+    MailModule,
   ],
   providers: [
     // Order matters: authenticate -> authorise by role -> rate limit.

@@ -69,7 +69,8 @@ export function ForgotPasswordPage() {
             <p>If an account exists for that email, a reset link is on its way. It expires in 15 minutes.</p>
           </div>
           <p className="text-xs text-[var(--text-tertiary)]">
-            Development note: no mail server is configured, so the link is written to the backend console.
+            Can't find it? Check your spam folder, or request a new link.
+            {import.meta.env.DEV && ' (Development: if SMTP is not set up, the link is printed in the backend console.)'}
           </p>
           <Link to="/login" className="text-brand-primary hover:underline">
             Return to sign in

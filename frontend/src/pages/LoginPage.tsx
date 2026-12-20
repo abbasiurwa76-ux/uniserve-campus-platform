@@ -5,10 +5,11 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { motion } from 'framer-motion'
 import { Sparkles, ArrowLeft, LogIn } from 'lucide-react'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
-import { login, clearError } from '@/store/authSlice'
+import { login, googleLogin, clearError } from '@/store/authSlice'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { AuthDivider, GoogleSignInButton } from '@/components/auth/GoogleSignInButton'
 import { loginSchema } from '@/utils/validators'
 import { APP_NAME, DEMO_MODE, DEMO_CREDENTIALS, UserRole } from '@/utils/constants'
 import { cn } from '@/lib/cn'
@@ -180,6 +181,9 @@ export function LoginPage() {
               Sign In
             </Button>
           </form>
+
+          <AuthDivider />
+          <GoogleSignInButton onCredential={(credential) => dispatch(googleLogin(credential))} />
 
           {/* Sign up link */}
           <p className="mt-8 text-center text-sm text-[var(--text-secondary)]">

@@ -47,6 +47,22 @@ export const login = createAsyncThunk(
   }
 )
 
+export const googleLogin = createAsyncThunk(
+  'auth/googleLogin',
+  async (credential: string, { rejectWithValue }) => {
+    try {
+      const response = await authApi.google(credential)
+      queryClient.clear()
+      localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, response.accessToken)
+      localStorage.setItem(STORAGE_KEYS.REFRESH_TOKEN, response.refreshToken)
+      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(response.user))
+      return response
+    } catch (error: any) {
+      return rejectWithValue(getErrorMessage(error) || 'Google sign-in failed')
+    }
+  }
+)
+
 export const register = createAsyncThunk(
   'auth/register',
   async (data: RegisterData, { rejectWithValue }) => {
@@ -124,6 +140,25 @@ const authSlice = createSlice({
         state.error = null
       })
       .addCase(login.rejected, (state, action) => {
+        state.isLoading = false
+        state.isAuthenticated = false
+        state.user = null
+        state.error = action.payload as string
+      })
+
+    // Continue with Google (same outcome as a password login)
+    builder
+      .addCase(googleLogin.pending, (state) => {
+        state.isLoading = true
+        state.error = null
+      })
+      .addCase(googleLogin.fulfilled, (state, action) => {
+        state.isLoading = false
+        state.isAuthenticated = true
+        state.user = action.payload.user
+        state.error = null
+      })
+      .addCase(googleLogin.rejected, (state, action) => {
         state.isLoading = false
         state.isAuthenticated = false
         state.user = null

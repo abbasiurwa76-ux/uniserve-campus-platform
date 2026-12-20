@@ -8,6 +8,9 @@ export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000'
 export const WS_URL = import.meta.env.VITE_WS_URL || 'http://localhost:3000'
 export const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true'
 
+/** OAuth client ID for "Continue with Google"; the button is hidden when it is empty. */
+export const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() ?? ''
+
 // User roles
 export enum UserRole {
   STUDENT = 'STUDENT',
@@ -158,6 +161,7 @@ export const API_ENDPOINTS = {
   AUTH: {
     REGISTER: '/api/auth/register',
     LOGIN: '/api/auth/login',
+    GOOGLE: '/api/auth/google',
     REFRESH: '/api/auth/refresh',
     LOGOUT: '/api/auth/logout',
     ME: '/api/auth/me',
