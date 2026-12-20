@@ -5,6 +5,7 @@ import {
   ConflictException,
   BadRequestException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -12,10 +13,12 @@ import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
+import { OAuth2Client, TokenPayload } from 'google-auth-library';
 import { User } from '../database/entities/user.entity';
 import { RefreshToken } from '../database/entities/refresh-token.entity';
 import { RegisterDto, LoginDto } from './dto';
 import { UserRole } from '../common/enums';
+import { MailService } from '../mail/mail.service';
 
 export const BCRYPT_ROUNDS = 10;
 const REFRESH_TOKEN_TTL_DAYS = 7;
@@ -31,6 +34,12 @@ const DUMMY_HASH = bcrypt.hashSync(randomBytes(16).toString('hex'), BCRYPT_ROUND
 /** Refresh tokens are stored hashed: a leaked DB row cannot be replayed. */
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
+const escapeHtml = (value: string) =>
+  value.replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
+  );
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -42,7 +51,88 @@ export class AuthService {
     private readonly refreshTokenRepository: Repository<RefreshToken>,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly mailService: MailService,
   ) {}
+
+  private readonly googleClient = new OAuth2Client();
+
+  /**
+   * "Continue with Google". The browser gets an ID token from Google and sends
+   * it here; we verify its signature, audience and expiry with Google's
+   * library, then sign in the matching account, link it by verified e-mail,
+   * or create a new STUDENT account.
+   */
+  async googleLogin(credential: string) {
+    const clientId = this.configService.get<string>('GOOGLE_CLIENT_ID')?.trim();
+    if (!clientId) {
+      throw new ServiceUnavailableException('Google sign-in is not configured on this server');
+    }
+
+    let payload: TokenPayload | undefined;
+    try {
+      const ticket = await this.googleClient.verifyIdToken({
+        idToken: credential,
+        audience: clientId,
+      });
+      payload = ticket.getPayload();
+    } catch {
+      throw new UnauthorizedException('Google sign-in failed. Please try again.');
+    }
+    if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+      throw new UnauthorizedException('Your Google account e-mail is not verified');
+    }
+
+    const email = payload.email.toLowerCase();
+    const findBy = (where: string, params: Record<string, string>) =>
+      this.userRepository
+        .createQueryBuilder('user')
+        .addSelect('user.googleId')
+        .leftJoinAndSelect('user.department', 'department')
+        .where(where, params)
+        .getOne();
+    // The Google account id wins; otherwise link by the (Google-verified) e-mail.
+    let user =
+      (await findBy('user.googleId = :sub', { sub: payload.sub })) ??
+      (await findBy('LOWER(user.email) = :email', { email }));
+
+    if (user && user.googleId && user.googleId !== payload.sub) {
+      // The e-mail belongs to an account already linked to a different Google account.
+      throw new ConflictException('This e-mail is linked to a different Google account');
+    }
+
+    if (!user) {
+      const name = (payload.name || email.split('@')[0]).slice(0, 100);
+      user = this.userRepository.create({
+        name,
+        email,
+        googleId: payload.sub,
+        avatarUrl: payload.picture ?? null,
+        // No password yet: a random one nobody knows. "Forgot password" can set a real one.
+        password: await bcrypt.hash(randomBytes(32).toString('hex'), BCRYPT_ROUNDS),
+        role: UserRole.STUDENT,
+      } as Partial<User>);
+      await this.userRepository.save(user);
+      user = await this.userRepository.findOneOrFail({
+        where: { id: user.id },
+        relations: { department: true },
+      });
+    } else if (!user.googleId) {
+      await this.userRepository.update(
+        { id: user.id },
+        {
+          googleId: payload.sub,
+          ...(user.avatarUrl ? {} : { avatarUrl: payload.picture ?? undefined }),
+        },
+      );
+    }
+
+    if (!user.isActive) {
+      throw new UnauthorizedException('Account is deactivated. Contact the administrator.');
+    }
+
+    const tokens = await this.generateTokens(user);
+    return { user: this.sanitizeUser(user), ...tokens };
+  }
 
   async register(registerDto: RegisterDto) {
     const { email, password, name, registrationId } = registerDto;
@@ -138,8 +228,8 @@ export class AuthService {
    * the server secret *plus the user's current password hash*, so it becomes
    * invalid as soon as the password changes (single use) and needs no extra table.
    *
-   * The token is never returned in the HTTP response. With no SMTP server in this
-   * project, the reset link is written to the server log (simulated e-mail).
+   * The token is never returned in the HTTP response; it is e-mailed to the user
+   * (or written to the server log when no SMTP server is configured).
    */
   async requestPasswordReset(email: string) {
     const genericResponse = {
@@ -164,9 +254,30 @@ export class AuthService {
     const frontendUrl = (this.configService.get<string>('app.corsOrigin') || '')
       .split(',')[0]
       .trim();
-    this.logger.log(
-      `[simulated email] Password reset link for ${user.email}: ${frontendUrl}/reset-password?token=${token}`,
-    );
+    const link = `${frontendUrl}/reset-password?token=${encodeURIComponent(token)}`;
+    const greeting = user.name?.trim() || 'there';
+
+    // Not awaited: the response takes the same time whether or not the account
+    // exists, so it cannot be used to find out which e-mails are registered.
+    this.mailService
+      .send({
+        to: user.email,
+        subject: 'Reset your UniServe password',
+        text:
+          `Hi ${greeting},\n\nWe received a request to reset your UniServe password. ` +
+          `Open this link within 15 minutes to choose a new one:\n\n${link}\n\n` +
+          `If you did not ask for this, you can ignore this e-mail; your password stays the same.`,
+        html:
+          `<p>Hi ${escapeHtml(greeting)},</p>` +
+          `<p>We received a request to reset your UniServe password. The link below works for 15 minutes.</p>` +
+          `<p><a href="${link}" style="display:inline-block;padding:10px 18px;background:#2b5fd0;color:#fff;` +
+          `border-radius:8px;text-decoration:none">Choose a new password</a></p>` +
+          `<p style="color:#666;font-size:13px">If you did not ask for this, you can ignore this e-mail; ` +
+          `your password stays the same.</p>`,
+      })
+      .catch((err: Error) =>
+        this.logger.error(`Password reset e-mail to ${user.email} failed: ${err.message}`),
+      );
 
     return genericResponse;
   }
@@ -239,8 +350,9 @@ export class AuthService {
   }
 
   sanitizeUser(user: User) {
+    // Never send the password hash or the linked Google account id to a client.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { password, ...sanitized } = user as User & { password?: string };
+    const { password, googleId, ...sanitized } = user as User & { password?: string };
     return sanitized;
   }
 }

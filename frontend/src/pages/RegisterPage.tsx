@@ -5,10 +5,11 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { motion } from 'framer-motion'
 import { Sparkles, ArrowLeft, UserPlus } from 'lucide-react'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
-import { register as registerUser, clearError } from '@/store/authSlice'
+import { register as registerUser, googleLogin, clearError } from '@/store/authSlice'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { AuthDivider, GoogleSignInButton } from '@/components/auth/GoogleSignInButton'
 import { registerSchema } from '@/utils/validators'
 import { checkPasswordStrength, getPasswordStrengthColor } from '@/utils/validators'
 import { APP_NAME } from '@/utils/constants'
@@ -226,6 +227,9 @@ export function RegisterPage() {
               Create Account
             </Button>
           </form>
+
+          <AuthDivider />
+          <GoogleSignInButton onCredential={(credential) => dispatch(googleLogin(credential))} />
 
           {/* Sign in link */}
           <p className="mt-8 text-center text-sm text-[var(--text-secondary)]">

@@ -42,6 +42,14 @@ export const authApi = {
   },
 
   /**
+   * Sign in (or sign up) with the ID token Google Identity Services returned
+   */
+  google: async (credential: string): Promise<AuthResponse> => {
+    const response = await apiClient.post<AuthResponse>(API_ENDPOINTS.AUTH.GOOGLE, { credential })
+    return response.data
+  },
+
+  /**
    * Refresh access token using refresh token
    */
   refresh: async (refreshToken: string): Promise<AuthResponse> => {
