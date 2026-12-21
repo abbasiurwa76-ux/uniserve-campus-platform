@@ -2,7 +2,7 @@
 
 **CS-301L Full Stack Web Development Lab · Air University Islamabad**  
 Team: Muhammad Farooq (242751), Mohib Ur Rehman (242724), Urwa Imran (242703)  
-Instructor: Mr. Abdullah · Report date: 17 December 2026
+Instructor: Mr. Abdullah · Report date: 21 December 2026
 
 The viva guide is in [VIVA_PREPARATION.md](VIVA_PREPARATION.md). The Word version of this report, with all screenshots and diagrams, is `UniServe_Final_Report_CS301L.docx` in this folder.
 
@@ -15,12 +15,13 @@ The platform's main idea is that **the AI does the first pass so people don't ha
 | Item | Final state |
 |---|---|
 | Stack | React 19 + Vite + Redux Toolkit + TanStack Query · NestJS 12 + TypeORM · PostgreSQL 16 |
-| Size | 20 API modules, 127 REST endpoints, 23 database tables, 9 migrations, 30+ screens |
+| Size | 20 API modules, 128 REST endpoints, 23 database tables, 10 migrations, 30+ screens |
 | Roles | Student, Faculty, Department officer, Administrator (enforced on server and in the UI) |
+| Sign-in | E-mail and password, or **Continue with Google**; forgotten passwords are reset through an e-mailed one-time link |
 | AI | Complaint routing (TF-IDF + Multinomial Naive Bayes), duplicate detection, spam/abuse screening for 7 kinds of content, booking auto-approval |
-| Quality | Backend 47/47 unit + 24/24 end-to-end tests, frontend 17/17 tests, 0 lint errors, type-check clean, production builds pass |
+| Quality | Backend 56/56 unit + 25/25 end-to-end tests, frontend 17/17 tests, 0 lint errors, type-check clean, production builds pass |
 | Security | 0 known vulnerable packages (npm audit), access-control probe passed, OWASP Top-10 controls listed in section 11 |
-| Database | Connected and verified through GET /api/health; all 9 migrations applied; entity definitions match the live schema |
+| Database | Connected and verified through GET /api/health; all 10 migrations applied; entity definitions match the live schema |
 
 ## 2. Introduction
 
@@ -170,12 +171,14 @@ Administrators are reviewers, not participants: the `@MembersOnly()` decorator b
 3. Login returns a 1-hour **access token** and a 7-day **refresh token**. The refresh token is stored in the database only as a SHA-256 hash and is rotated on every use.
 4. The axios client attaches the access token to every call. On a 401 it refreshes once and retries; if that fails the user is signed out.
 5. The app sends admins to /admin and everyone else to /dashboard.
+6. **Continue with Google** (login and register pages): Google's own sign-in pop-up returns a signed **ID token**. The browser posts it to `POST /api/auth/google`; the server verifies the signature, expiry and audience (our client ID) with `google-auth-library` and accepts only verified Google e-mails. A new e-mail becomes a STUDENT account; an existing account with the same e-mail is linked to that Google ID. From then on it is a normal UniServe session with our own JWTs. No Google password or client secret ever reaches our server.
+7. **Forgot password:** the user enters their e-mail and always sees the same reply, whether or not the account exists, so e-mails cannot be probed. If it exists, a reset link valid for 15 minutes is e-mailed through SMTP (nodemailer). The link's token is signed with a key that includes the current password hash, so it stops working as soon as it is used. Without SMTP settings (development), the e-mail is written to the server log instead.
 
 ![Landing page with the live AI preview](screens/01-landing.png)
 *Landing page with the live AI preview*
 
-![Login page with demo accounts](screens/02-login.png)
-*Login page with demo accounts*
+![Login page with Continue with Google and demo accounts](screens/02-login.png)
+*Login page with Continue with Google and demo accounts*
 
 ### 7.2 Student
 
@@ -332,7 +335,7 @@ The result is stored with the item: status (APPROVED or SPAM), a spam score, a r
 ### 9.1 Connection check (final phase)
 
 - `GET /api/health` (public) runs `SELECT 1` and asks TypeORM for pending migrations. It returns `{status: "ok", database: "connected", migrationsPending: false, dbLatencyMs, uptimeSeconds}`, or HTTP 503 if the database is unreachable. It exposes no configuration or secrets.
-- All 9 migrations show as applied.
+- All 10 migrations show as applied.
 - TypeORM's schema diff was used to compare the entity classes with the live database. Column types, lengths, enum names and UUID foreign keys in 9 entities were corrected so the code describes the real schema exactly; the only remaining differences are constraint names.
 
 ![Complaint lifecycle (server-enforced)](diagrams/complaint-lifecycle.png)
@@ -351,7 +354,7 @@ REST over JSON under the `/api` prefix, documented with Swagger at `/api/docs`. 
 
 | Module | Base path | Endpoints | Highlights |
 |---|---|---|---|
-| Auth | /auth | 7 | register, login, refresh, logout, me, password-reset request / confirm |
+| Auth | /auth | 8 | register, login, Google sign-in, refresh, logout, me, password-reset request / confirm |
 | Users | /users | 8 | admin user management, profile update |
 | Departments / Facilities | /departments, /facilities | 4 + 5 | reference data (admin-managed) |
 | Complaints | /complaints | 13 | create, list, overdue, detail, status, assign, route, comments, feedback, reopen, attachments |
@@ -366,7 +369,7 @@ REST over JSON under the `/api` prefix, documented with Swagger at `/api/docs`. 
 | Moderation | /moderation | 5 | queue, held (spam), auto-approved, approve / reject (take down) |
 | Announcements / Notifications | /announcements, /notifications | 4 + 4 | targeted posts, unread count |
 | Dashboard / AI / Health | /dashboard, /ai, /health | 1 + 3 + 1 | role stats, classify, DB status |
-| Total |  | 127 |  |
+| Total |  | 128 |  |
 
 ![Swagger / OpenAPI documentation](screens/20-swagger.png)
 *Swagger / OpenAPI documentation*
@@ -383,7 +386,7 @@ REST over JSON under the `/api` prefix, documented with Swagger at `/api/docs`. 
 | A04 Insecure design | Server-side state machines (complaints, bookings, payments, duties); admins cannot create member content; test-only payment simulator disabled in production |
 | A05 Security misconfiguration | Helmet headers, CORS allow-list, no default DB password in code, docker-compose refuses to start without one |
 | A06 Vulnerable components | npm audit: 0 vulnerabilities in backend and frontend |
-| A07 Identification and authentication | Strong-password rule, 10 auth attempts per minute, constant-time login (a dummy hash is compared for unknown e-mails), reset tokens expire in 15 minutes and are single-use, password change signs out all sessions |
+| A07 Identification and authentication | Strong-password rule, 10 auth attempts per minute, constant-time login (a dummy hash is compared for unknown e-mails), reset tokens expire in 15 minutes and are single-use, password change signs out all sessions; Google ID tokens are checked for signature, audience and a verified e-mail |
 | A08 Data integrity | Booking conflicts checked in a transaction with row locks; unique payment references; migrations under version control |
 | A09 Logging and monitoring | Audit log table, status history, structured Nest logger, health endpoint |
 | A10 SSRF | The server never fetches user-supplied URLs |
@@ -403,7 +406,7 @@ REST over JSON under the `/api` prefix, documented with Swagger at `/api/docs`. 
 
 | Attempt | Expected | Result |
 |---|---|---|
-| Student B reads, comments on, or cancels Student A's complaint / booking | Denied | 404 (pass) |
+| Student B reads, comments on, or cancels Student A's complaint / booking, or opens A's event ticket | Denied | 404 (pass) |
 | Student B marks Student A's notification read | Denied | 404 (pass) |
 | Student calls moderation, booking approval or user list | Denied | 403 (pass) |
 | No token / forged token | Denied | 401 (pass) |
@@ -414,13 +417,13 @@ REST over JSON under the `/api` prefix, documented with Swagger at `/api/docs`. 
 
 | Check | Command | Result |
 |---|---|---|
-| Backend unit tests (AI, auth, bookings, complaints) | npm test | 47 / 47 passed, 4 suites |
-| Backend end-to-end tests (real HTTP + test DB) | npm run test:e2e | 24 / 24 passed |
+| Backend unit tests (AI, auth incl. Google sign-in and reset e-mails, bookings, complaints) | npm test | 56 / 56 passed, 4 suites |
+| Backend end-to-end tests (real HTTP + test DB) | npm run test:e2e | 25 / 25 passed |
 | Frontend tests (shared validators) | npx vitest run | 17 / 17 passed |
 | Backend lint | npx eslint "{src,test}/**/*.ts" | 0 problems |
 | Frontend lint | npm run lint (oxlint) | 0 errors, 21 advisory warnings |
 | Type checking | npx tsc --noEmit (both apps) | clean |
-| Production builds | npm run build (both apps) | pass |
+| Production builds | npm run build (both apps) | pass; pages code-split, no chunk over 500 kB |
 | Dependency audit | npm audit (both apps) | 0 vulnerabilities |
 | Database | GET /api/health | connected, 0 pending migrations |
 
@@ -439,6 +442,10 @@ REST over JSON under the `/api` prefix, documented with Swagger at `/api/docs`. 
 | TC-09 | Admin assigns a duty with a past due date | Validation error | Pass |
 | TC-10 | Officer starts then completes a duty | Report required; assigner notified | Pass |
 | TC-11 | Admin releases a held item | Item is published and leaves the queue | Pass |
+| TC-12 | Forgot password for a registered e-mail | Same neutral message; reset link e-mailed (logged in development) | Pass |
+| TC-13 | Reset with a forged or already-used token | "Invalid or expired" error | Pass |
+| TC-14 | Login page | Continue with Google button shown; a forged Google token is rejected (401) | Pass |
+| TC-15 | Open an unknown URL | 404 page with a link back to the right dashboard | Pass |
 
 ### 12.2 Code clean-up in the final phase
 
@@ -446,6 +453,9 @@ REST over JSON under the `/api` prefix, documented with Swagger at `/api/docs`. 
 - Frontend: pages that showed "time has passed" labels now use a small `useNow()` hook, so the labels update every minute and renders stay pure. The mobile menu now closes on navigation without an extra effect, and a phone-number regex no longer has redundant escapes.
 - Entity classes aligned with the live schema (see 9.1).
 - Unit tests were added for the AI moderation (clean, spam, abusive and gibberish input) and for booking auto-approval.
+- Every page is now loaded on first visit (`React.lazy` + `Suspense`) and large libraries are split into their own cached files, so the first download fell from one 1.68 MB file to about 120 kB of app code plus shared libraries.
+- Unknown URLs show a proper 404 page instead of silently redirecting to the home page.
+- Ownership failures on bookings and event tickets now return 404 like the rest of the API (they returned 403, which revealed that the record exists); an end-to-end test covers it.
 - The remaining 21 frontend warnings are advisory React Compiler hints (data loading inside effects, hook dependency lists, files that export both components and helpers). They do not affect behaviour and are left as they are.
 
 ## 13. Running, CI and deployment
@@ -483,12 +493,15 @@ npm run dev                   # http://localhost:5173
 | CORS_ORIGIN | Comma-separated list of allowed frontend origins |
 | THROTTLE_TTL, THROTTLE_LIMIT | Global rate limit window and count |
 | NODE_ENV | production disables the payment simulator |
+| GOOGLE_CLIENT_ID (and VITE_GOOGLE_CLIENT_ID) | OAuth client ID for Continue with Google; the button is hidden when it is not set |
+| SMTP_HOST / PORT / SECURE / USER / PASSWORD, MAIL_FROM | Outgoing mail for password-reset links (e.g. Gmail with an app password) |
+| FRONTEND_URL | Base of the link placed in reset e-mails |
 | VITE_API_URL (frontend) | Base URL of the API |
 
 ## 14. Limitations
 
 - Raast payments are verified by an admin matching references; there is no live bank integration.
-- Notifications are in-app only; e-mail needs an SMTP provider.
+- Notifications are in-app only; only password-reset links are e-mailed.
 - The routing model is trained on 550 examples; Security is the weakest class (73%) and needs more data.
 - The spam screen is rule-based. It is transparent and fast, but new kinds of spam need new rules.
 - Uploaded papers are stored in the database as data URLs (about 4 MB each); object storage would scale better.
@@ -497,7 +510,7 @@ npm run dev                   # http://localhost:5173
 
 - Retrain the router on real complaints, using admin corrections as new labels (active learning).
 - Replace or complement the spam rules with a trained toxicity model, keeping the readable notes.
-- E-mail and push notifications; a mobile app (React Native) sharing the same API.
+- E-mail and push notifications for complaint and booking updates; a mobile app (React Native) sharing the same API.
 - Live payment gateway; S3-compatible storage for files.
 - Containerised deployment with HTTPS, backups and monitoring.
 

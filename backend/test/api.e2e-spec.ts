@@ -271,6 +271,47 @@ describe('UniServe API (e2e)', () => {
         .expect(400);
     });
 
+    it("bookings: another student's booking looks missing (404) and only the owner can cancel", async () => {
+      const facilities = await api()
+        .get('/api/facilities')
+        .set('Authorization', `Bearer ${aliceToken}`)
+        .expect(200);
+      const facility = (facilities.body.data ?? facilities.body)[0];
+
+      // A free one-hour slot a few weeks out (retry if a seeded booking is there).
+      let booking: { id: string } | undefined;
+      for (let attempt = 0; attempt < 10 && !booking; attempt++) {
+        const start = new Date();
+        start.setDate(start.getDate() + 14 + Math.floor(Math.random() * 30));
+        start.setHours(8 + Math.floor(Math.random() * 9), 0, 0, 0);
+        const res = await api()
+          .post('/api/bookings')
+          .set('Authorization', `Bearer ${aliceToken}`)
+          .send({
+            facilityId: facility.id,
+            startTime: start.toISOString(),
+            endTime: new Date(start.getTime() + 3_600_000).toISOString(),
+            purpose: 'E2E study group session',
+          });
+        if (res.status === 201) booking = res.body;
+      }
+      expect(booking).toBeDefined();
+
+      await api()
+        .get(`/api/bookings/${booking!.id}`)
+        .set('Authorization', `Bearer ${bobToken}`)
+        .expect(404);
+      await api()
+        .delete(`/api/bookings/${booking!.id}`)
+        .set('Authorization', `Bearer ${bobToken}`)
+        .expect(404);
+      const cancelled = await api()
+        .delete(`/api/bookings/${booking!.id}`)
+        .set('Authorization', `Bearer ${aliceToken}`)
+        .expect(200);
+      expect(cancelled.body.status).toBe('CANCELLED');
+    });
+
     it('transport: student cannot approve requests (403)', async () => {
       await api()
         .patch(`/api/transport/${randomUUID()}/approve`)

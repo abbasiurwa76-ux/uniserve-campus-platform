@@ -513,8 +513,9 @@ export class EventsService {
       throw new NotFoundException('Registration not found');
     }
 
+    // Someone else's ticket is reported as missing, not forbidden.
     if (registration.userId !== userId && userRole !== UserRole.ADMIN) {
-      throw new ForbiddenException('Only the registration owner or an admin can download the slip');
+      throw new NotFoundException('Registration not found');
     }
 
     if (registration.status !== EventRegistrationStatus.REGISTERED) {
@@ -622,8 +623,9 @@ export class EventsService {
       throw new NotFoundException('Registration not found');
     }
 
+    // Someone else's ticket is reported as missing, not forbidden.
     if (registration.userId !== userId && userRole !== UserRole.ADMIN) {
-      throw new ForbiddenException('Only the registration owner or an admin can view the ticket');
+      throw new NotFoundException('Registration not found');
     }
 
     if (!registration.barcode) {

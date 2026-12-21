@@ -2,7 +2,6 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
-  ForbiddenException,
   ConflictException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -444,9 +443,10 @@ export class BookingsService {
       throw new NotFoundException('Booking not found');
     }
 
-    // Only staff may cancel someone else's booking.
+    // Only staff may cancel someone else's booking; to anyone else it does not
+    // exist (404, like findOne), so booking ids cannot be probed.
     if (!isStaffRole(userRole) && booking.userId !== userId) {
-      throw new ForbiddenException('You can only cancel your own bookings');
+      throw new NotFoundException('Booking not found');
     }
 
     if (![BookingStatus.PENDING, BookingStatus.APPROVED].includes(booking.status)) {
@@ -480,9 +480,10 @@ export class BookingsService {
       throw new NotFoundException('Booking not found');
     }
 
-    // Only staff may reschedule someone else's booking.
+    // Only staff may reschedule someone else's booking; to anyone else it does not
+    // exist (404, like findOne), so booking ids cannot be probed.
     if (!isStaffRole(userRole) && booking.userId !== userId) {
-      throw new ForbiddenException('You can only reschedule your own bookings');
+      throw new NotFoundException('Booking not found');
     }
 
     if (booking.status !== BookingStatus.PENDING) {
