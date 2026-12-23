@@ -10,8 +10,11 @@ import { Test } from '@nestjs/testing';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { randomUUID } from 'crypto';
+import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
+import { Booking } from '../src/database/entities/booking.entity';
+import { Facility } from '../src/database/entities/facility.entity';
 
 jest.setTimeout(60_000);
 
@@ -272,19 +275,17 @@ describe('UniServe API (e2e)', () => {
     });
 
     it("bookings: another student's booking looks missing (404) and only the owner can cancel", async () => {
-      const facilities = await api()
-        .get('/api/facilities')
-        .set('Authorization', `Bearer ${aliceToken}`)
-        .expect(200);
-      const facility = (facilities.body.data ?? facilities.body)[0];
+      // Its own facility, so the test needs no seed data and the slot is always free.
+      const db = app.get(DataSource);
+      const facility = await db
+        .getRepository(Facility)
+        .save({ name: `E2E Room ${run}`, type: 'Room', capacity: 10 });
 
-      // A free one-hour slot a few weeks out (retry if a seeded booking is there).
-      let booking: { id: string } | undefined;
-      for (let attempt = 0; attempt < 10 && !booking; attempt++) {
+      try {
         const start = new Date();
-        start.setDate(start.getDate() + 14 + Math.floor(Math.random() * 30));
-        start.setHours(8 + Math.floor(Math.random() * 9), 0, 0, 0);
-        const res = await api()
+        start.setDate(start.getDate() + 14);
+        start.setHours(10, 0, 0, 0);
+        const booking = await api()
           .post('/api/bookings')
           .set('Authorization', `Bearer ${aliceToken}`)
           .send({
@@ -292,24 +293,26 @@ describe('UniServe API (e2e)', () => {
             startTime: start.toISOString(),
             endTime: new Date(start.getTime() + 3_600_000).toISOString(),
             purpose: 'E2E study group session',
-          });
-        if (res.status === 201) booking = res.body;
-      }
-      expect(booking).toBeDefined();
+          })
+          .expect(201);
 
-      await api()
-        .get(`/api/bookings/${booking!.id}`)
-        .set('Authorization', `Bearer ${bobToken}`)
-        .expect(404);
-      await api()
-        .delete(`/api/bookings/${booking!.id}`)
-        .set('Authorization', `Bearer ${bobToken}`)
-        .expect(404);
-      const cancelled = await api()
-        .delete(`/api/bookings/${booking!.id}`)
-        .set('Authorization', `Bearer ${aliceToken}`)
-        .expect(200);
-      expect(cancelled.body.status).toBe('CANCELLED');
+        await api()
+          .get(`/api/bookings/${booking.body.id}`)
+          .set('Authorization', `Bearer ${bobToken}`)
+          .expect(404);
+        await api()
+          .delete(`/api/bookings/${booking.body.id}`)
+          .set('Authorization', `Bearer ${bobToken}`)
+          .expect(404);
+        const cancelled = await api()
+          .delete(`/api/bookings/${booking.body.id}`)
+          .set('Authorization', `Bearer ${aliceToken}`)
+          .expect(200);
+        expect(cancelled.body.status).toBe('CANCELLED');
+      } finally {
+        await db.getRepository(Booking).delete({ facilityId: facility.id });
+        await db.getRepository(Facility).delete(facility.id);
+      }
     });
 
     it('transport: student cannot approve requests (403)', async () => {
